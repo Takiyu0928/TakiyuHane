@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "links": [
+    {
+      "id": "home",
+      "preset": "Home",
+      "name": "$t:home",
+      "url": "/",
+      "icon": "material-symbols:home-outline-rounded",
+      "pageKey": "home",
+      "external": false,
+      "hidden": false
+    },
+    {
+      "id": "archive",
+      "preset": "Archive",
+      "name": "$t:archive",
+      "url": "/archive/",
+      "icon": "material-symbols:archive-outline-rounded",
+      "pageKey": "archive",
+      "external": false,
+      "hidden": false
+    },
+    {
+      "id": "links",
+      "name": "Links",
+      "icon": "material-symbols:link",
+      "hidden": false,
+      "children": [
+        {
+          "id": "github",
+          "preset": "GitHub",
+          "name": "GitHub",
+          "url": "https://github.com/Takiyu0928/TakiyuHane",
+          "icon": "fa7-brands:github",
+          "pageKey": "github",
+          "external": true,
+          "hidden": false
+        },
+        {
+          "id": "bilibili",
+          "name": "Bilibili",
+          "url": "https://space.bilibili.com/1590135171",
+          "icon": "fa7-brands:bilibili",
+          "external": true,
+          "hidden": false
+        }
+      ]
+    },
+    {
+      "id": "my",
+      "name": "My",
+      "icon": "material-symbols:person",
+      "hidden": false,
+      "children": [
+        {
+          "id": "anime",
+          "preset": "Anime",
+          "name": "$t:anime",
+          "url": "/anime/",
+          "icon": "material-symbols:live-tv-outline-rounded",
+          "pageKey": "anime",
+          "external": false,
+          "hidden": false
+        },
+        {
+          "id": "moments",
+          "preset": "Moments",
+          "name": "$t:moments",
+          "url": "/moments/",
+          "icon": "material-symbols:auto-awesome-outline-rounded",
+          "pageKey": "moments",
+          "external": false,
+          "hidden": false
+        },
+        {
+          "id": "albums",
+          "preset": "Albums",
+          "name": "$t:albums",
+          "url": "/albums/",
+          "icon": "material-symbols:photo-library-outline-rounded",
+          "pageKey": "albums",
+          "external": false,
+          "hidden": false
+        },
+        {
+          "id": "devices",
+          "preset": "Devices",
+          "name": "$t:devices",
+          "url": "/devices/",
+          "icon": "material-symbols:devices-rounded",
+          "pageKey": "devices",
+          "external": false,
+          "hidden": false
+        }
+      ]
+    },
+    {
+      "id": "about",
+      "preset": "About",
+      "name": "$t:about",
+      "url": "/about/",
+      "icon": "material-symbols:info-outline-rounded",
+      "pageKey": "about",
+      "external": false,
+      "hidden": false
+    },
+    {
+      "id": "more",
+      "name": "$t:more",
+      "icon": "material-symbols:apps-rounded",
+      "hidden": false,
+      "children": [
+        {
+          "id": "timeline",
+          "preset": "Timeline",
+          "name": "$t:timeline",
+          "url": "/timeline/",
+          "icon": "material-symbols:timeline-rounded",
+          "pageKey": "timeline",
+          "external": false,
+          "hidden": false
+        },
+        {
+          "id": "projects",
+          "preset": "Projects",
+          "name": "$t:projects",
+          "url": "/projects/",
+          "icon": "material-symbols:deployed-code-outline-rounded",
+          "pageKey": "projects",
+          "external": false,
+          "hidden": false
+        },
+        {
+          "id": "skills",
+          "preset": "Skills",
+          "name": "$t:skills",
+          "url": "/skills/",
+          "icon": "material-symbols:workspaces-outline-rounded",
+          "pageKey": "skills",
+          "external": false,
+          "hidden": false
+        }
+      ]
+    }
+  ]
+}

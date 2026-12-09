@@ -1,0 +1,29 @@
+{
+  "name": "takiyuhane",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.13.0"
+  },
+  "packageManager": "pnpm@11.28.2",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && pagefind --site dist",
+    "preview": "astro preview",
+    "preview:merged": "node scripts/preview-merged.mjs",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/svelte": "9.1.6",
+    "astro": "7.4.13",
+    "pagefind": "^1.6.0",
+    "sharp": "^0.35.5",
+    "shirones": "0.1.7",
+    "svelte": "^5.57.3",
+    "typescript": "^6.0.3"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12"
+  }
+}

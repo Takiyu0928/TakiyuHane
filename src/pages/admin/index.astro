@@ -1,0 +1,98 @@
+---
+import BannerStage from "@components/organisms/BannerStage.astro";
+import RouteProgress from "@components/organisms/RouteProgress.svelte";
+import Layout from "@layouts/Layout.astro";
+import AdminFloatingControls from "../../components/admin/AdminFloatingControls.astro";
+import AdminStudio from "../../components/admin/AdminStudio.svelte";
+import AdminTopBar from "../../components/admin/AdminTopBar.astro";
+
+const currentYear = new Date().getFullYear();
+---
+
+<Layout title="TakiyuUI Studio" description="TakiyuUI 博客内容管理工作台 · Powered by Shirone" page="home">
+	<header id="top-row" class="z-50 pointer-events-none relative transition-all duration-700 max-w-[var(--page-width)] px-0 md:px-4 mx-auto">
+		<div id="navbar-wrapper" class="pointer-events-auto sticky top-0 transition-all">
+			<AdminTopBar />
+		</div>
+	</header>
+
+	<BannerStage page="home" title="タキユの部屋" description="TakiyuUI Studio · 博客内容管理工作台" />
+
+	<div id="main-layout" class="absolute w-full z-30 pointer-events-none">
+		<div class="relative max-w-[var(--page-width)] mx-auto pointer-events-auto px-2 md:px-4 pb-8">
+			<main id="swup-container" data-current-page="home" class="transition-swup-fade">
+				<div id="content-wrapper" class="onload-animation">
+					<AdminStudio client:only="svelte" />
+					<footer class="admin-footer mt-6 onload-animation">
+						<div class="admin-footer__divider" aria-hidden="true"></div>
+						<div class="admin-footer__inner">
+							<p class="admin-footer__text">
+								&copy; {currentYear} Takiyu &middot; TakiyuUI Studio
+							</p>
+							<p class="admin-footer__text">
+								个人博客管理项目 &middot; Theme based on{" "}
+								<a href="https://github.com/LyraVoid/Shirone" target="_blank" rel="noopener noreferrer">Shirone</a>
+							</p>
+						</div>
+					</footer>
+				</div>
+			</main>
+
+			<AdminFloatingControls />
+			<RouteProgress client:load />
+		</div>
+	</div>
+</Layout>
+
+<style is:global>
+	html,
+	body,
+	button,
+	input,
+	select,
+	textarea {
+		font-family: var(--font-sans) !important;
+	}
+
+	code,
+	pre,
+	kbd,
+	samp,
+	.font-mono,
+	.m3-textarea--code {
+		font-family: var(--m3e-font-mono-family) !important;
+	}
+
+	.admin-footer__divider {
+		border-top: 1px dashed var(--outline-variant);
+		margin: 2rem 1.5rem 1.25rem;
+	}
+
+	.admin-footer__inner {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.25rem;
+		margin: 0 auto 2.5rem;
+		padding: 0 1.5rem;
+		text-align: center;
+	}
+
+	.admin-footer__text {
+		margin: 0;
+		font: var(--m3e-type-body-small);
+		color: var(--on-surface-variant);
+		line-height: 1.65;
+	}
+
+	.admin-footer__text a {
+		font-weight: 500;
+		color: var(--primary);
+		text-decoration: none;
+		transition: opacity var(--m3e-duration-short) var(--m3e-easing-standard);
+	}
+
+	.admin-footer__text a:hover {
+		opacity: 0.8;
+	}
+</style>

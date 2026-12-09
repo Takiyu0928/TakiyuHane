@@ -1,0 +1,16 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "src/**/*", "shirones/**/*"],
+  "exclude": ["dist"],
+  "compilerOptions": {
+    "paths": {
+      "@/config/*": ["./shirones/config/*", "./node_modules/shirones/src/config/*"],
+      "@/data/*": ["./shirones/config/data/*", "./node_modules/shirones/src/data/*"],
+      "@/*": ["./node_modules/shirones/src/*"],
+      "@i18n/*": ["./node_modules/shirones/src/i18n/*"],
+      "@utils/*": ["./node_modules/shirones/src/utils/*"],
+      "@components/*": ["./node_modules/shirones/src/components/*"],
+      "@layouts/*": ["./node_modules/shirones/src/layouts/*"]
+    }
+  }
+}

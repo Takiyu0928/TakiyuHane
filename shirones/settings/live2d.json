@@ -1,0 +1,27 @@
+{
+  "enable": true,
+  "models": [
+    "/pio/models/NOIR/noir-v3.model3.json"
+  ],
+  "position": "left",
+  "width": 280,
+  "height": 250,
+  "mode": "draggable",
+  "hiddenOnMobile": true,
+  "hideAboutMenu": false,
+  "dialog": {
+    "welcome": "Welcome to Takiyu's blog!",
+    "touch": [
+      "What are you doing?",
+      "Stop touching me!",
+      "Don't bully me like that!"
+    ],
+    "home": "Click here to go back to homepage!",
+    "skin": [
+      "Want to see my new outfit?",
+      "The new outfit looks great~"
+    ],
+    "close": "QWQ See you next time~",
+    "link": "https://github.com/Takiyu0928/TakiyuHane"
+  }
+}

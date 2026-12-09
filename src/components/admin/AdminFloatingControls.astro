@@ -1,0 +1,78 @@
+---
+import Icon from "@components/atoms/display/Icon.svelte";
+import FloatingActionButton from "@components/molecules/FloatingActionButton.astro";
+import I18nKey from "@i18n/i18nKey";
+import { i18n } from "@i18n/translation";
+import { fabConfig } from "@/config";
+import { BANNER_HEIGHT } from "@/constants/constants";
+import type { FabTopConfig } from "@/types/fabConfig";
+import AdminLanguageFab from "./AdminLanguageFab.svelte";
+
+const topItem = fabConfig.items.find((item): item is FabTopConfig => item.type === "top" && item.enable);
+---
+
+<aside
+	id="floating-controls"
+	aria-label={i18n(I18nKey.more)}
+	class:list={[
+		"m3-floating-controls-container",
+		{ "m3-floating-controls-container--start": fabConfig.align === "start" },
+	]}
+	data-banner-height={BANNER_HEIGHT}
+	style={`--fab-bottom: ${fabConfig.offset?.bottom ?? "var(--m3e-space-8)"}; --fab-inline-offset: ${fabConfig.offset?.right ?? "var(--m3e-space-6)"}`}
+>
+	<!-- 1. 中英切换悬浮键（与博客 LanguageFabButton 对齐，置于返回顶部按钮正上方） -->
+	<AdminLanguageFab client:load size={fabConfig.size} />
+
+	<!-- 2. 返回顶部（Shirone 原生滚动阈值控制） -->
+	{topItem && (
+		<FloatingActionButton
+			id="fab-top-btn"
+			type="top"
+			ariaLabel={i18n(I18nKey.backToTop)}
+			devices={topItem.devices}
+			pages={topItem.pages}
+			size={fabConfig.size}
+			thresholdRatio={topItem.scrollThresholdRatio}
+			class="is-hidden"
+			onclick="window.__shironeFab?.scrollToTop()"
+		>
+			<Icon icon="material-symbols:keyboard-arrow-up-rounded" class="text-2xl" />
+		</FloatingActionButton>
+	)}
+</aside>
+
+<style lang="stylus">
+.m3-floating-controls-container
+	position: fixed
+	right: var(--fab-inline-offset)
+	bottom: var(--fab-bottom)
+	z-index: 45
+	display: flex
+	flex-direction: column
+	align-items: flex-end
+	gap: var(--m3e-space-2)
+	pointer-events: none
+	transition: opacity var(--m3e-duration-short) var(--m3e-easing-standard), transform var(--m3e-duration-medium) var(--m3e-easing-standard)
+
+	&.fab-scroll-hidden
+		opacity: 0
+		transform: translateY(var(--m3e-space-3))
+		pointer-events: none
+
+	&--start
+		right: auto
+		left: var(--fab-inline-offset)
+
+@media (prefers-reduced-motion: reduce)
+	.m3-floating-controls-container
+		transition: none
+</style>
+
+<script>
+	import { initFabController } from "@utils/fab-controller";
+
+	if (typeof window !== "undefined") {
+		initFabController();
+	}
+</script>

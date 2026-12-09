@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.astro/
+.shirones/
+.vercel/
+.shirones-backup/
+.env
+.env.*
+!.env.example
