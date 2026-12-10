@@ -23,7 +23,7 @@
     },
     {
       "id": "links",
-      "name": "Links",
+      "name": "$t:takiyuLinks",
       "icon": "material-symbols:link",
       "hidden": false,
       "children": [
@@ -49,7 +49,7 @@
     },
     {
       "id": "my",
-      "name": "My",
+      "name": "$t:takiyuMy",
       "icon": "material-symbols:person",
       "hidden": false,
       "children": [
@@ -111,6 +111,14 @@
       "icon": "material-symbols:apps-rounded",
       "hidden": false,
       "children": [
+        {
+          "id": "ai-tools",
+          "preset": "Compass",
+          "name": "$t:takiyuAiTools",
+          "url": "/compass/",
+          "pageKey": "compass",
+          "hidden": false
+        },
         {
           "id": "timeline",
           "preset": "Timeline",

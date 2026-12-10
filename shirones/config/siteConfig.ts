@@ -135,6 +135,15 @@ export const siteConfig: SiteConfig = withUserConfig("site", {
 	],
 });
 
+// Keep the persisted site config editable as a plain model. Each production
+// build gives Shirone a real locale and base for both HTML and hydrated UI.
+const buildUiLocale = import.meta.env?.PUBLIC_TAKIYU_UI_LOCALE ??
+	(typeof process !== "undefined" ? process.env.PUBLIC_TAKIYU_UI_LOCALE : undefined);
+if (buildUiLocale === "en" || buildUiLocale === "zh_CN") {
+	siteConfig.lang = buildUiLocale;
+	siteConfig.base = buildUiLocale === "zh_CN" ? "/zh-cn" : "/";
+}
+
 /**
  * 解析并返回背景纹理配置选项（包含关闭短路与 0 开销优化判定）
  */

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="utf-8">
 <style>
   * { margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
@@ -18,6 +19,26 @@
   var floatingContentPadding = 12;
   var layoutObserver = null;
   var layoutFrame = 0;
+  var isChinese = new URLSearchParams(location.search).get('lang') === 'zh-CN';
+  document.documentElement.lang = isChinese ? 'zh-CN' : 'en';
+
+  // Only localize the embedded vendor controls, never the configured dialogue.
+  var widgetLabels = isChinese ? { About: '关于' } : { '休眠': 'Sleep' };
+  var widgetStates = { '正在加载': 'Loading', '正在休息': 'Resting', '切换中': 'Switching' };
+  function localizeWidgetControls() {
+    document.querySelectorAll('button[title]').forEach(function(button) {
+      var title = button.title;
+      if (title === 'About') button.dataset.vendorAbout = 'true';
+      if (Object.hasOwn(widgetLabels, title)) button.title = widgetLabels[title];
+    });
+    if (isChinese) return;
+    document.querySelectorAll('span[style*="vertical-rl"]').forEach(function(status) {
+      if (Object.hasOwn(widgetStates, status.textContent)) status.textContent = widgetStates[status.textContent];
+    });
+  }
+  new MutationObserver(localizeWidgetControls).observe(document.body, {
+    childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['title'],
+  });
 
   var menuActions = {
     home: function() { parent.postMessage({ type: 'l2d-action', action: 'home' }, location.origin); },
@@ -83,7 +104,7 @@
     if (document.getElementById('l2d-hide-about')) return;
     var style = document.createElement('style');
     style.id = 'l2d-hide-about';
-    style.textContent = 'button[title="About"] { display: none !important; }';
+    style.textContent = 'button[title="About"], button[data-vendor-about] { display: none !important; }';
     document.head.appendChild(style);
   }
 

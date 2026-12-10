@@ -11,6 +11,7 @@ import { momentsConfig } from "@/config/momentsConfig";
 import { projectsConfig } from "@/config/projectsConfig";
 import { seriesConfig } from "@/config/seriesConfig";
 import { skillsConfig } from "@/config/skillsConfig";
+import { siteConfig } from "@/config/siteConfig";
 import { timelineConfig } from "@/config/timelineConfig";
 import type {
 	NavBarConfig,
@@ -179,6 +180,14 @@ function fail(message: string): never {
 }
 
 function resolveName(name: string): string {
+	const projectUiLabels = {
+		"$t:takiyuLinks": ["Links", "链接"],
+		"$t:takiyuMy": ["My", "我的"],
+		"$t:takiyuAiTools": ["AI Tools", "AI 工具"],
+	};
+	if (Object.hasOwn(projectUiLabels, name)) {
+		return projectUiLabels[name as keyof typeof projectUiLabels][siteConfig.lang.startsWith("zh") ? 1 : 0];
+	}
 	return resolveI18nText(name);
 }
 

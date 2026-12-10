@@ -1,5 +1,6 @@
 import type { AnnouncementConfig } from "@/types/announcementConfig";
 import { withUserConfig } from "@/utils/config-overlay.ts";
+import { siteConfig } from "@/config/siteConfig";
 
 /**
  * 公告栏配置
@@ -19,3 +20,12 @@ export const announcementConfig: AnnouncementConfig = withUserConfig(
 		},
 	},
 );
+
+if (siteConfig.base === "/zh-cn" && announcementConfig.link) {
+	const link = announcementConfig.link;
+	// The standard button is UI; an authored label or announcement stays literal.
+	if (link.text === "Learn More") link.text = "了解更多";
+	if (!link.external && /^\/(?!\/|zh-cn(?:\/|$)|admin(?:\/|$))/.test(link.url)) {
+		link.url = `/zh-cn${link.url}`;
+	}
+}

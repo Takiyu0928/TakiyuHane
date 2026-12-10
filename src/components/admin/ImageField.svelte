@@ -8,6 +8,7 @@ let {
 	label,
 	value = $bindable(""),
 	multiple = false,
+	showPreview = true,
 	disabled = false,
 	placeholder = "输入图片路径、外链 URL，或点击右侧上传",
 	resolvePreview,
@@ -19,6 +20,7 @@ let {
 	label: string;
 	value: string;
 	multiple?: boolean;
+	showPreview?: boolean;
 	disabled?: boolean;
 	placeholder?: string;
 	resolvePreview: (src: string) => string;
@@ -208,7 +210,7 @@ async function fetchAndUploadUrl() {
 		</div>
 	{/if}
 
-	{#if items.length > 0}
+	{#if showPreview && items.length > 0}
 		<div class="m3-image-field__previews">
 			{#each items as src, idx (`${src}-${idx}`)}
 				<div class="m3-image-field__thumb">

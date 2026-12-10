@@ -39,17 +39,17 @@ export const FEATURE_CONFIG_FILES: Array<{ key: string; label: string; path: str
 
 export const otherSections: OtherSection[] = [
 	{ id: "site", label: "网站信息", icon: "material-symbols:settings-outline-rounded", count: 2, note: "站点标题、网址、主题色、功能页面开关与站长资料。" },
-	{ id: "navbar", label: "顶栏与菜单", icon: "material-symbols:menu-rounded", count: 6, note: "可视化管理一级/二级导航、排序、隐藏与图标，仅写入 shirones/settings/nav-bar.json。", path: "shirones/settings/nav-bar.json" },
-	{ id: "live2d", label: "Live2D 模型", icon: "material-symbols:face-retouching-natural-outline-rounded", count: 1, note: "看板娘开关、模型列表、文件夹上传、位置尺寸与交互台词（shirones/settings/live2d.json）。", path: "shirones/settings/live2d.json" },
-	{ id: "projects", label: "项目展示", icon: "material-symbols:deployed-code-outline-rounded", count: "array", path: "shirones/config/data/projects.ts", variable: "projectsData" },
+	{ id: "navbar", label: "顶栏与菜单", icon: "material-symbols:menu-rounded", count: 6, note: "顶栏一级与二级菜单的名称、链接、图标、顺序与隐藏状态（shirones/settings/nav-bar.json）。", path: "shirones/settings/nav-bar.json" },
+	{ id: "sidebar", label: "侧栏与主页布局", icon: "material-symbols:view-sidebar-outline-rounded", count: 9, note: "侧边栏开关、单/双栏模式、左右栏位及各侧栏卡片的启用状态、定位与显示页面（shirones/config/sidebarConfig.ts）。", path: "shirones/config/sidebarConfig.ts", variable: "sidebarConfig" },
 	{ id: "banner", label: "首页横幅", icon: "material-symbols:wallpaper-rounded", count: 2, note: "桌面与移动端横幅图片、轮播、水波与首页标题。" },
 	{ id: "announcement", label: "首页公告", icon: "material-symbols:campaign-outline-rounded", count: 1, note: "侧栏公告正文、关闭开关与跳转链接。" },
 	{ id: "music", label: "网站音乐", icon: "material-symbols:music-note-rounded", count: 2, note: "本地曲库、Meting 歌单与播放器默认设置。" },
+	{ id: "live2d", label: "Live2D 模型", icon: "material-symbols:face-retouching-natural-outline-rounded", count: 1, note: "看板娘开关、模型列表、位置尺寸与交互台词（shirones/settings/live2d.json）。", path: "shirones/settings/live2d.json" },
+	{ id: "projects", label: "项目展示", icon: "material-symbols:deployed-code-outline-rounded", count: "array", path: "shirones/config/data/projects.ts", variable: "projectsData" },
 	{ id: "friends", label: "友链", icon: "material-symbols:handshake-outline-rounded", count: "array", path: "shirones/config/data/friends.ts", variable: "friendsData" },
 	{ id: "skills", label: "技能展示", icon: "material-symbols:workspaces-outline-rounded", count: "array", path: "shirones/config/data/skills.ts", variable: "skillsData" },
 	{ id: "timeline", label: "时间线", icon: "material-symbols:timeline-rounded", count: "array", path: "shirones/config/data/timeline.ts", variable: "timelineData" },
 	{ id: "devices", label: "设备展示", icon: "material-symbols:devices-rounded", count: "array", path: "shirones/config/data/devices.ts", variable: "devicesData" },
-	{ id: "sidebar", label: "侧栏布局", icon: "material-symbols:view-sidebar-outline-rounded", count: 9, path: "shirones/config/sidebarConfig.ts", variable: "sidebarConfig" },
 ];
 
 export const arraySchemas: Record<string, FieldSpec[]> = {
@@ -190,6 +190,9 @@ export const INTERNAL_NAV_PAGES: InternalNavPageSpec[] = [
 
 export const NAV_I18N_DISPLAY: Record<string, string> = {
 	"$t:home": "首页",
+	"$t:takiyuLinks": "链接",
+	"$t:takiyuMy": "我的",
+	"$t:takiyuAiTools": "AI 工具",
 	"$t:archive": "归档",
 	"$t:anime": "番剧",
 	"$t:moments": "日记",

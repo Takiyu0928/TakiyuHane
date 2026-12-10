@@ -8,8 +8,6 @@ import SegmentedButton from "@components/atoms/selection/SegmentedButton.svelte"
 import Switch from "@components/atoms/selection/Switch.svelte";
 import Icon from "@iconify/svelte";
 import { onDestroy } from "svelte";
-import { flip } from "svelte/animate";
-import { cubicOut } from "svelte/easing";
 import {
 	INTERNAL_NAV_PAGES,
 	NAV_I18N_DISPLAY,
@@ -41,19 +39,65 @@ let expandedChildIds = $state<Record<string, boolean>>({});
 let iconPickerFor = $state<string | null>(null);
 let iconSearch = $state("");
 
-// Smooth pointer drag-to-sort state (Level-1 & Level-2)
+// Smooth sequential shift-reorder drag state (Level-1 & Level-2)
+interface DragRect {
+	id: string;
+	top: number;
+	height: number;
+	centerY: number;
+}
+
 interface DragState {
 	scope: "top" | "child";
 	parentIdx: number;
 	activeId: string;
+	fromIdx: number;
+	targetIdx: number;
 	pointerId: number;
 	startY: number;
 	offsetY: number;
-	container: HTMLElement;
+	gap: number;
+	rects: DragRect[];
 	moved: boolean;
 }
 
 let dragState = $state<DragState | null>(null);
+
+function reorderTopItems(fromIdx: number, targetIdx: number) {
+	if (
+		fromIdx === targetIdx ||
+		fromIdx < 0 ||
+		targetIdx < 0 ||
+		fromIdx >= links.length ||
+		targetIdx >= links.length
+	) {
+		return;
+	}
+	const next = [...links];
+	const [moved] = next.splice(fromIdx, 1);
+	next.splice(targetIdx, 0, moved);
+	links = next;
+	onChange();
+}
+
+function reorderChildItems(parentIdx: number, fromIdx: number, targetIdx: number) {
+	const parent = links[parentIdx];
+	if (!parent?.children) return;
+	if (
+		fromIdx === targetIdx ||
+		fromIdx < 0 ||
+		targetIdx < 0 ||
+		fromIdx >= parent.children.length ||
+		targetIdx >= parent.children.length
+	) {
+		return;
+	}
+	const next = [...parent.children];
+	const [moved] = next.splice(fromIdx, 1);
+	next.splice(targetIdx, 0, moved);
+	parent.children = next;
+	markDirty();
+}
 
 function startDrag(
 	event: PointerEvent,
@@ -67,15 +111,33 @@ function startDrag(
 		scope === "top" ? "[data-drag-list='top']" : "[data-drag-list='child']",
 	);
 	if (!container) return;
+	const itemEls = Array.from(
+		container.querySelectorAll<HTMLElement>(`:scope > [data-drag-item='${scope}']`),
+	);
+	const rects: DragRect[] = itemEls.map((el) => {
+		const r = el.getBoundingClientRect();
+		return {
+			id: el.dataset.dragId || "",
+			top: r.top,
+			height: r.height,
+			centerY: r.top + r.height / 2,
+		};
+	});
+	const fromIdx = rects.findIndex((r) => r.id === activeId);
+	if (fromIdx < 0 || rects.length < 2) return;
+	const gap = Math.max(0, rects[1].top - (rects[0].top + rects[0].height));
 	event.preventDefault();
 	dragState = {
 		scope,
 		parentIdx,
 		activeId,
+		fromIdx,
+		targetIdx: fromIdx,
 		pointerId: event.pointerId,
 		startY: event.clientY,
 		offsetY: 0,
-		container,
+		gap,
+		rects,
 		moved: false,
 	};
 	document.body.style.userSelect = "none";
@@ -89,56 +151,75 @@ function onDragMove(event: PointerEvent) {
 	if (!dragState || event.pointerId !== dragState.pointerId) return;
 	event.preventDefault();
 	const current = dragState;
-	const offsetY = event.clientY - current.startY;
-	if (Math.abs(offsetY) > 3) current.moved = true;
+	const { rects, fromIdx } = current;
+	const first = rects[0];
+	const last = rects[rects.length - 1];
+	const origin = rects[fromIdx];
 
-	const itemEls = Array.from(
-		current.container.querySelectorAll<HTMLElement>(
-			`:scope > [data-drag-item='${current.scope}']`,
-		),
-	);
-	const curIdx = itemEls.findIndex((el) => el.dataset.dragId === current.activeId);
-	if (curIdx >= 0) {
-		const curRect = itemEls[curIdx].getBoundingClientRect();
-		const prevEl = curIdx > 0 ? itemEls[curIdx - 1] : null;
-		const nextEl = curIdx < itemEls.length - 1 ? itemEls[curIdx + 1] : null;
+	const rawOffset = event.clientY - current.startY;
+	const minOffset = first.top - origin.top - 10;
+	const maxOffset = last.top + last.height - (origin.top + origin.height) + 10;
+	const offsetY = Math.max(minOffset, Math.min(maxOffset, rawOffset));
+	const moved = current.moved || Math.abs(offsetY) > 3;
 
-		if (prevEl) {
-			const prevRect = prevEl.getBoundingClientRect();
-			if (event.clientY < prevRect.top + prevRect.height * 0.55) {
-				const deltaY = curRect.top - prevRect.top;
-				if (current.scope === "top") moveTopItem(curIdx, -1);
-				else moveChildItem(current.parentIdx, curIdx, -1);
-				current.startY -= deltaY;
-				dragState = { ...current, offsetY: event.clientY - current.startY };
-				return;
-			}
+	const dragTop = origin.top + offsetY;
+	const dragBottom = dragTop + origin.height;
+	let nextTarget = fromIdx;
+	if (offsetY > 0) {
+		for (let i = fromIdx + 1; i < rects.length; i++) {
+			const threshold = rects[i].centerY + (i <= current.targetIdx ? -6 : 6);
+			if (dragBottom > threshold) nextTarget = i;
 		}
-		if (nextEl) {
-			const nextRect = nextEl.getBoundingClientRect();
-			if (event.clientY > nextRect.top + nextRect.height * 0.45) {
-				const deltaY = nextRect.bottom - curRect.bottom;
-				if (current.scope === "top") moveTopItem(curIdx, 1);
-				else moveChildItem(current.parentIdx, curIdx, 1);
-				current.startY += deltaY;
-				dragState = { ...current, offsetY: event.clientY - current.startY };
-				return;
-			}
+	} else if (offsetY < 0) {
+		for (let i = fromIdx - 1; i >= 0; i--) {
+			const threshold = rects[i].centerY + (i >= current.targetIdx ? 6 : -6);
+			if (dragTop < threshold) nextTarget = i;
 		}
 	}
 
-	dragState = { ...current, offsetY };
+	dragState = { ...current, offsetY, targetIdx: nextTarget, moved };
 }
 
 function endDrag(event?: PointerEvent) {
 	if (event && (!dragState || event.pointerId !== dragState.pointerId)) return;
 	if (!dragState) return;
+	const finished = dragState;
 	dragState = null;
 	document.body.style.userSelect = "";
 	document.body.style.cursor = "";
 	window.removeEventListener("pointermove", onDragMove);
 	window.removeEventListener("pointerup", endDrag);
 	window.removeEventListener("pointercancel", endDrag);
+	if (finished.targetIdx !== finished.fromIdx) {
+		if (finished.scope === "top") reorderTopItems(finished.fromIdx, finished.targetIdx);
+		else reorderChildItems(finished.parentIdx, finished.fromIdx, finished.targetIdx);
+	}
+}
+
+function isShiftedIndex(fromIdx: number, targetIdx: number, idx: number): boolean {
+	if (targetIdx > fromIdx) return idx > fromIdx && idx <= targetIdx;
+	if (targetIdx < fromIdx) return idx >= targetIdx && idx < fromIdx;
+	return false;
+}
+
+function getDragItemStyle(
+	scope: "top" | "child",
+	parentIdx: number,
+	idx: number,
+): string | undefined {
+	if (!dragState || dragState.scope !== scope || dragState.parentIdx !== parentIdx) return undefined;
+	const { fromIdx, targetIdx, offsetY, rects, gap } = dragState;
+	if (idx === fromIdx) {
+		return `transform: translate3d(0, ${offsetY}px, 0) scale(1.012);`;
+	}
+	const shiftStep = rects[fromIdx].height + gap;
+	if (targetIdx > fromIdx && idx > fromIdx && idx <= targetIdx) {
+		return `transform: translate3d(0, ${-shiftStep}px, 0);`;
+	}
+	if (targetIdx < fromIdx && idx >= targetIdx && idx < fromIdx) {
+		return `transform: translate3d(0, ${shiftStep}px, 0);`;
+	}
+	return "transform: translate3d(0, 0, 0);";
 }
 
 onDestroy(() => endDrag());
@@ -634,7 +715,7 @@ function hideWarningItem(w: DisabledWarning) {
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<div class="flex items-center gap-2 font-bold text-sm text-[var(--on-surface)]">
 			<AccentBar size="small" />
-			<span>菜单结构（共 {links.length} 项一级菜单 · 拖拽左侧手柄排序，点击展开编辑）</span>
+			<span>菜单结构（共 {links.length} 项一级菜单）</span>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
 			<Button variant="tonal" size="xsmall" icon="material-symbols:add-rounded" label="新增站内页面" onclick={() => addTopItem("internal")} />
@@ -644,24 +725,30 @@ function hideWarningItem(w: DisabledWarning) {
 	</div>
 
 	<!-- Accordion Tree of Level-1 & Level-2 Items -->
-	<div class="flex flex-col gap-3" data-drag-list="top">
+	<div
+		class="flex flex-col gap-3"
+		class:is-drag-session={dragState?.scope === "top"}
+		data-drag-list="top"
+	>
 		{#each links as item, idx (item.id)}
 			{@const kind = getKind(item)}
 			{@const expanded = Boolean(expandedIds[item.id])}
 			{@const ownWarn = !item.hidden ? getDisabledFeatureInfo(item) : null}
 			{@const childWarn = !item.hidden && hasDisabledChildren(item)}
 			{@const matchedPage = matchInternalPage(item)}
-			{@const isDraggingTop = dragState?.scope === "top" && dragState.activeId === item.id}
+			{@const inTopDrag = dragState?.scope === "top"}
+			{@const isDraggingTop = inTopDrag && dragState?.fromIdx === idx}
+			{@const isShiftedTop = Boolean(inTopDrag && dragState && isShiftedIndex(dragState.fromIdx, dragState.targetIdx, idx))}
 
 			<div
 				class="nav-item-card"
 				class:is-hidden-item={Boolean(item.hidden)}
 				class:is-warn={Boolean(ownWarn || childWarn)}
 				class:is-dragging={isDraggingTop}
+				class:is-shifted={isShiftedTop}
 				data-drag-item="top"
 				data-drag-id={item.id}
-				style={isDraggingTop ? `transform: translate3d(0, ${dragState?.offsetY ?? 0}px, 0) scale(1.012);` : undefined}
-				animate:flip={{ duration: isDraggingTop ? 0 : 210, easing: cubicOut }}
+				style={getDragItemStyle("top", -1, idx)}
 			>
 				<!-- Card Header -->
 				<div class="nav-item-head">
@@ -858,23 +945,29 @@ function hideWarningItem(w: DisabledWarning) {
 								</div>
 							</div>
 
-							<div class="flex flex-col gap-2" data-drag-list="child">
+							<div
+								class="flex flex-col gap-2"
+								class:is-drag-session={dragState?.scope === "child" && dragState?.parentIdx === idx}
+								data-drag-list="child"
+							>
 								{#each item.children || [] as child, cIdx (child.id)}
 									{@const childKind = getKind(child, false)}
 									{@const childExpanded = Boolean(expandedChildIds[child.id])}
 									{@const cWarn = !child.hidden ? getDisabledFeatureInfo(child) : null}
 									{@const cPage = matchInternalPage(child)}
-									{@const isDraggingChild = dragState?.scope === "child" && dragState.parentIdx === idx && dragState.activeId === child.id}
+									{@const inChildDrag = dragState?.scope === "child" && dragState?.parentIdx === idx}
+									{@const isDraggingChild = inChildDrag && dragState?.fromIdx === cIdx}
+									{@const isShiftedChild = Boolean(inChildDrag && dragState && isShiftedIndex(dragState.fromIdx, dragState.targetIdx, cIdx))}
 
 									<div
 										class="nav-child-card"
 										class:is-hidden-item={Boolean(child.hidden)}
 										class:is-warn={Boolean(cWarn)}
 										class:is-dragging={isDraggingChild}
+										class:is-shifted={isShiftedChild}
 										data-drag-item="child"
 										data-drag-id={child.id}
-										style={isDraggingChild ? `transform: translate3d(0, ${dragState?.offsetY ?? 0}px, 0) scale(1.012);` : undefined}
-										animate:flip={{ duration: isDraggingChild ? 0 : 190, easing: cubicOut }}
+										style={getDragItemStyle("child", idx, cIdx)}
 									>
 										<div class="nav-child-head">
 											<button
@@ -1275,14 +1368,29 @@ function hideWarningItem(w: DisabledWarning) {
 	border-color: color-mix(in oklab, var(--admonitions-color-warning, #b45309) 55%, var(--outline-variant));
 }
 
+.is-drag-session > .nav-item-card:not(.is-dragging),
+.is-drag-session > .nav-child-card:not(.is-dragging) {
+	transition:
+		transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+		border-color 180ms ease,
+		background-color 180ms ease;
+	will-change: transform;
+}
+
 .nav-item-card.is-dragging,
 .nav-child-card.is-dragging {
 	position: relative;
 	z-index: 30;
 	border-color: var(--primary);
-	box-shadow: var(--m3e-elevation-4), 0 0 0 2px var(--primary-container);
-	transition: box-shadow 150ms ease, border-color 150ms ease;
+	background: color-mix(in oklab, var(--primary) 10%, var(--card-bg, var(--surface-container)));
+	box-shadow: var(--m3e-elevation-4), 0 0 0 2px color-mix(in oklab, var(--primary) 45%, transparent);
+	transition: box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease;
 	will-change: transform;
+}
+
+.nav-item-card.is-shifted,
+.nav-child-card.is-shifted {
+	border-color: color-mix(in oklab, var(--primary) 42%, var(--outline-variant));
 }
 
 .nav-drag-handle {

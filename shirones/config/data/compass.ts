@@ -8,6 +8,8 @@
  *   加载失败自动降级为首字母块。
  */
 
+import { aiToolsData, getLocaleString } from "../../settings/ai-tools.ts";
+
 /** 单条站点记录 */
 export interface CompassEntry {
 	/** 站点名（瓷砖标题） */
@@ -35,85 +37,20 @@ export interface CompassShelf {
 	entries: CompassEntry[];
 }
 
-export const compassData: CompassShelf[] = [
-	{
-		key: "dev",
-		name: "Development",
-		icon: "material-symbols:code-rounded",
-		blurb: "Sites I keep open while writing code",
-		entries: [
-			{
-				label: "GitHub",
-				href: "https://github.com",
-				note: "Code hosting & collaboration",
-				icon: "fa7-brands:github",
-			},
-			{
-				label: "MDN",
-				href: "https://developer.mozilla.org",
-				note: "Authoritative web docs",
-				icon: "material-symbols:menu-book-rounded",
-			},
-			{
-				label: "Stack Overflow",
-				href: "https://stackoverflow.com",
-				note: "Q&A and debugging",
-			},
-		],
-	},
-	{
-		key: "design",
-		name: "Design",
-		icon: "material-symbols:palette-outline-rounded",
-		blurb: "Colors, icons and inspiration",
-		entries: [
-			{
-				label: "Iconify",
-				href: "https://icon-sets.iconify.design",
-				note: "Searchable open-source icon sets",
-			},
-			{
-				label: "Material Symbols",
-				href: "https://fonts.google.com/icons",
-				note: "Official M3 icon set",
-				icon: "material-symbols:star-rounded",
-			},
-			{
-				label: "Excalidraw",
-				href: "https://excalidraw.com",
-				note: "Hand-drawn whiteboard collaboration",
-			},
-		],
-	},
-	{
-		key: "tools",
-		name: "Tools",
-		icon: "material-symbols:build-outline-rounded",
-		entries: [
-			{
-				label: "Squoosh",
-				href: "https://squoosh.app",
-				note: "Image compression & conversion",
-			},
-			{
-				label: "Regex101",
-				href: "https://regex101.com",
-				note: "Regex testing & debugging",
-			},
-		],
-	},
-	{
-		key: "reads",
-		name: "Reading",
-		icon: "material-symbols:auto-stories-outline-rounded",
-		entries: [
-			{ label: "Hacker News", href: "https://news.ycombinator.com" },
-			{ label: "V2EX", href: "https://www.v2ex.com" },
-			{
-				label: "Solidot",
-				href: "https://www.solidot.org",
-				note: "Tech and culture news",
-			},
-		],
-	},
-];
+const groups = new Map<string, CompassShelf>();
+const groupLabels: Record<string, string> = {
+	chat: "AI · Chat", coding: "AI · Coding", image: "AI · Images", audio: "AI · Audio",
+	video: "AI · Video", writing: "AI · Writing", search: "AI · Search", other: "AI · Other",
+};
+
+for (const tool of aiToolsData) {
+	if (!tool.url || !/^https?:\/\//.test(tool.url)) continue;
+	let group = groups.get(tool.category);
+	if (!group) {
+		group = { key: tool.category, name: groupLabels[tool.category] ?? tool.category, icon: tool.icon, entries: [] };
+		groups.set(tool.category, group);
+	}
+	group.entries.push({ label: tool.name, href: tool.url, note: getLocaleString(tool.description, "en"), icon: tool.icon });
+}
+
+export const compassData: CompassShelf[] = [...groups.values()];

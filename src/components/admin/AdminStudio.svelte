@@ -18,6 +18,8 @@ import type { ProjectItem, ProjectPhase } from "@/types/projectsConfig";
 import { onMount } from "svelte";
 import ImageField from "./ImageField.svelte";
 import NavBarEditor from "./NavBarEditor.svelte";
+import RichMarkdownEditor from "./RichMarkdownEditor.svelte";
+import SidebarLayoutEditor from "./SidebarLayoutEditor.svelte";
 import {
 	adminApi,
 	arraySchemas,
@@ -31,7 +33,6 @@ import {
 	otherSections,
 	parseFrontmatter,
 	rawText,
-	renderMarkdown,
 	resolveImageUrl,
 	serializePostPreservingRaw,
 	sidebarNames,
@@ -63,7 +64,7 @@ interface PostEntry {
 
 const modulesMeta: Record<ModuleId, { label: string; title: string; subtitle: string; icon: string; catalog: string }> = {
 	home: { label: "概览", title: "TakiyuUI Studio", subtitle: "文章、草稿、相册与站点设置一览", icon: "material-symbols:dashboard-outline-rounded", catalog: "" },
-	posts: { label: "文章", title: "文章管理", subtitle: "查找文章，继续编辑 Markdown 或新建草稿", icon: "material-symbols:article-outline-rounded", catalog: "文章目录" },
+	posts: { label: "文章", title: "文章管理", subtitle: "所见即所得写作、管理草稿与发布文章", icon: "material-symbols:article-outline-rounded", catalog: "文章目录" },
 	albums: { label: "相册", title: "相册管理", subtitle: "整理相册信息与批量上传照片", icon: "material-symbols:photo-library-outline-rounded", catalog: "相册目录" },
 	diary: { label: "日记", title: "日记管理", subtitle: "记录日常片段、心情、地点与配图", icon: "material-symbols:auto-awesome-outline-rounded", catalog: "日记目录" },
 	other: { label: "站点", title: "站点设置", subtitle: "配置站点资料、项目展示、横幅、公告、导航与侧栏", icon: "material-symbols:tune-rounded", catalog: "设置分类" },
@@ -101,8 +102,7 @@ let otherCounts = $state<Record<string, number | string>>({});
 let editorKind = $state<string>("");
 let editorModel = $state<any>(null);
 let postView = $state("write");
-let postRawSource = $state("");
-let postSourceDirty = $state(false);
+let editorDocSeq = $state(0);
 let projectFilter = $state("all");
 let highlightedProjectIdx = $state<number | null>(null);
 
@@ -460,8 +460,7 @@ async function openPost(path: string, force = false) {
 		selectedId = path;
 		editorKind = "post";
 		postView = "write";
-		postSourceDirty = false;
-		postRawSource = file.content;
+		editorDocSeq += 1;
 		editorModel = {
 			path,
 			sha: file.sha,
@@ -503,8 +502,7 @@ async function createNewPost() {
 	selectedId = path;
 	editorKind = "post";
 	postView = "write";
-	postSourceDirty = false;
-	postRawSource = "";
+	editorDocSeq += 1;
 	editorModel = {
 		path,
 		sha: null,
@@ -533,7 +531,6 @@ async function createNewPost() {
 
 function buildPostSource(): string {
 	if (!editorModel) return "";
-	if (postSourceDirty) return postRawSource;
 	const d = editorModel.data;
 	const nextData = {
 		...editorModel.prevData,
@@ -550,31 +547,6 @@ function buildPostSource(): string {
 		author: d.author,
 	};
 	return serializePostPreservingRaw(editorModel.original, editorModel.prevData, nextData, editorModel.prevBody, editorModel.body, editorModel.isAbout);
-}
-
-function applyRawSourceToForm() {
-	const parsed = parseFrontmatter(postRawSource);
-	editorModel.original = postRawSource;
-	editorModel.prevData = clone(parsed.data);
-	editorModel.prevBody = parsed.body;
-	editorModel.body = parsed.body;
-	editorModel.data = {
-		...editorModel.data,
-		title: parsed.data.title || "",
-		published: parsed.data.published || "",
-		updated: parsed.data.updated || "",
-		category: parsed.data.category || "",
-		tagsText: Array.isArray(parsed.data.tags) ? parsed.data.tags.join(", ") : "",
-		description: parsed.data.description || "",
-		image: parsed.data.image || "",
-		draft: Boolean(parsed.data.draft),
-		pinned: Boolean(parsed.data.pinned),
-		priority: Number(parsed.data.priority) || 0,
-		author: parsed.data.author || "",
-	};
-	postSourceDirty = false;
-	dirty = true;
-	notify("完整源码已载入图形化表单（尚未保存）");
 }
 
 async function savePost() {
@@ -706,6 +678,7 @@ async function openDiary(path: string, force = false) {
 			: [];
 		selectedId = path;
 		editorKind = "diary";
+		editorDocSeq += 1;
 		editorModel = {
 			path,
 			sha: file.sha,
@@ -737,6 +710,7 @@ async function createNewDiary() {
 	const id = `${stamp}-${now.getTime().toString(36).slice(-4)}`;
 	selectedId = "new";
 	editorKind = "diary";
+	editorDocSeq += 1;
 	editorModel = {
 		path: `shirones/content/moments/${id}.md`,
 		sha: undefined,
@@ -1430,43 +1404,10 @@ async function uploadImagesToRepo(list: File[], folder = "uploads"): Promise<str
 	}
 }
 
-let postMdImgUrlOpen = $state(false);
-let postMdImgUrlInput = $state("");
 let albumUrlOpen = $state(false);
 let albumUrlInput = $state("");
 let bannerUrlMode = $state<"desktop" | "mobile" | null>(null);
 let bannerUrlInput = $state("");
-
-function appendMarkdownImage(src: string, alt = "图片") {
-	const prefix = editorModel.body && !editorModel.body.endsWith("\n") ? "\n\n" : "";
-	editorModel.body = `${editorModel.body || ""}${prefix}![${alt}](${src})\n`;
-	dirty = true;
-	postSourceDirty = false;
-}
-
-function uploadPostInlineImages() {
-	triggerUpload("image/*", true, async (list) => {
-		try {
-			const paths = await uploadImagesToRepo(list, "posts");
-			for (const p of paths) appendMarkdownImage(p);
-			notify(`已上传 ${paths.length} 张正文配图并插入 Markdown。`);
-		} catch (err: any) {
-			notify(err.message, true);
-		}
-	});
-}
-
-function insertPostUrlImage() {
-	const clean = postMdImgUrlInput.trim();
-	if (!/^https?:\/\/\S+$/i.test(clean)) {
-		notify("请输入以 http:// 或 https:// 开头的图片 URL。", true);
-		return;
-	}
-	appendMarkdownImage(clean);
-	postMdImgUrlInput = "";
-	postMdImgUrlOpen = false;
-	notify("已插入图片 URL 到正文。");
-}
 
 async function importAlbumPhotoFromUrl() {
 	const clean = albumUrlInput.trim();
@@ -2186,57 +2127,33 @@ onMount(() => {
 
 							<!-- ========== POST EDITOR ========== -->
 							{#if editorKind === "post"}
-								<div class="max-w-md">
-									<SegmentedButton
-										label="文章视图"
-										options={editorModel.isAbout ? [{ value: "write", label: "写作" }, { value: "preview", label: "预览" }] : [{ value: "write", label: "写作" }, { value: "preview", label: "预览" }, { value: "settings", label: "发布设置" }]}
-										bind:value={postView}
-									/>
-								</div>
+								{#if !editorModel.isAbout}
+									<div class="max-w-xs">
+										<SegmentedButton
+											label="文章视图"
+											options={[{ value: "write", label: "写作" }, { value: "settings", label: "发布设置" }]}
+											bind:value={postView}
+										/>
+									</div>
+								{/if}
 
-								{#if postView === "write"}
+								{#if postView === "write" || editorModel.isAbout}
 									<div class="flex flex-col gap-4">
 										{#if !editorModel.isAbout}
 											<TextField label="文章标题" bind:value={editorModel.data.title} oninput={() => (dirty = true)} />
 										{/if}
 										<div class="m3-field">
-											<div class="flex flex-wrap items-center justify-between gap-2">
-												<span class="m3-field__label">正文 <code>Markdown</code></span>
-												<div class="flex flex-wrap items-center gap-1.5">
-													<Button variant="tonal" size="xsmall" icon="material-symbols:upload-file-outline-rounded" label="本地上传插图" onclick={uploadPostInlineImages} disabled={busy} />
-													<Button variant={postMdImgUrlOpen ? "filled" : "outlined"} size="xsmall" icon="material-symbols:link-rounded" label="插入图片 URL" onclick={() => (postMdImgUrlOpen = !postMdImgUrlOpen)} disabled={busy} />
-												</div>
-											</div>
-											{#if postMdImgUrlOpen}
-												<div class="m3-inline-url-bar">
-													<div class="flex-1 min-w-[200px]">
-														<TextField type="url" label="图片外链 URL" placeholder="https://example.com/image.jpg" bind:value={postMdImgUrlInput} />
-													</div>
-													<Button variant="filled" size="xsmall" icon="material-symbols:add-photo-alternate-outline-rounded" label="插入到正文" onclick={insertPostUrlImage} />
-													<IconButton label="关闭" onclick={() => (postMdImgUrlOpen = false)}><Icon icon="material-symbols:close-rounded" class="text-base" /></IconButton>
-												</div>
-											{/if}
-											<textarea
-												class="m3-textarea m3-textarea--code"
-												rows="16"
-												placeholder="从这里开始写正文…"
+											<span class="m3-field__label">正文内容</span>
+											<RichMarkdownEditor
 												bind:value={editorModel.body}
-												oninput={() => { dirty = true; postSourceDirty = false; }}
-											></textarea>
+												documentKey={`${editorModel.path}:${editorDocSeq}`}
+												resolveImage={(src) => imgUrl(src, dirOf(editorModel.path))}
+												onUploadImages={(list) => uploadImagesToRepo(list, "posts")}
+												onNotify={notify}
+												onChange={() => (dirty = true)}
+												disabled={busy}
+											/>
 										</div>
-										<details class="m3-advanced" ontoggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open && !postSourceDirty) postRawSource = buildPostSource(); }}>
-											<summary>高级功能：完整 Markdown 源码</summary>
-											<div class="flex flex-col gap-3 mt-3">
-												<textarea class="m3-textarea m3-textarea--code" rows="12" bind:value={postRawSource} oninput={() => { postSourceDirty = true; dirty = true; }}></textarea>
-												<div class="flex justify-end">
-													<Button variant="tonal" size="xsmall" label="将源码载入图形化编辑器" onclick={applyRawSourceToForm} />
-												</div>
-											</div>
-										</details>
-									</div>
-								{:else if postView === "preview"}
-									<div class="custom-md prose dark:prose-invert max-w-none p-5 rounded-xl bg-[var(--surface-container-low)]">
-										{@html renderMarkdown(postSourceDirty ? (editorModel.isAbout ? postRawSource : parseFrontmatter(postRawSource).body) : editorModel.body)}
 									</div>
 								{:else if postView === "settings"}
 									<div class="m3-form-grid">
@@ -2344,10 +2261,20 @@ onMount(() => {
 									<TextField label="心情" bind:value={editorModel.item.mood} oninput={() => (dirty = true)} />
 									<TextField label="地点" bind:value={editorModel.item.location} oninput={() => (dirty = true)} />
 									<TextField label="标签（逗号分隔）" bind:value={editorModel.item.tagsText} oninput={() => (dirty = true)} />
-									<label class="m3-field m3-span-full">
+									<div class="m3-field m3-span-full">
 										<span class="m3-field__label">日记正文</span>
-										<textarea class="m3-textarea" rows="5" bind:value={editorModel.item.content} oninput={() => (dirty = true)}></textarea>
-									</label>
+										<RichMarkdownEditor
+											compact={true}
+											placeholder="记录此刻的想法，支持工具栏排版、/ 快捷插入或直接粘贴图片…"
+											bind:value={editorModel.item.content}
+											documentKey={`${editorModel.path}:${editorDocSeq}`}
+											resolveImage={imgUrl}
+											onUploadImages={(list) => uploadImagesToRepo(list, "diary")}
+											onNotify={notify}
+											onChange={() => (dirty = true)}
+											disabled={busy}
+										/>
+									</div>
 									<ImageField
 										class="m3-span-full"
 										label="配图（支持多张本地上传或 URL）"
@@ -2389,23 +2316,22 @@ onMount(() => {
 								<Divider />
 								<div class="flex items-center gap-2 font-bold"><AccentBar size="small" /><span>站长资料</span></div>
 								<div class="flex flex-wrap items-start gap-5">
-									<div class="flex flex-col items-center gap-2">
+									<div class="shrink-0">
 										<Avatar src={avatarPreviewUrl(editorModel.profile.value.avatar)} alt="头像" size={112} shape="rounded" />
-										<Button variant="tonal" size="xsmall" icon="material-symbols:upload-rounded" label="快速换头像" onclick={uploadProfileAvatar} disabled={busy} />
 									</div>
-									<div class="flex-1 min-w-[240px] m3-form-grid">
-										<TextField class="m3-span-full" label="站长名称" bind:value={editorModel.profile.value.name} oninput={() => (dirty = true)} />
+									<div class="flex-1 min-w-[260px] flex flex-col gap-3.5">
+										<TextField label="站长名称" bind:value={editorModel.profile.value.name} oninput={() => (dirty = true)} />
 										<ImageField
-											class="m3-span-full"
 											label="头像地址（支持本地上传或 URL）"
 											bind:value={editorModel.profile.value.avatar}
+											showPreview={false}
 											resolvePreview={avatarPreviewUrl}
 											onUploadFiles={(list) => uploadImagesToRepo(list, "avatar")}
 											onNotify={notify}
 											onChange={() => (dirty = true)}
 											disabled={busy}
 										/>
-										<label class="m3-field m3-span-full">
+										<label class="m3-field">
 											<span class="m3-field__label">站长简介</span>
 											<textarea class="m3-textarea" rows="3" bind:value={editorModel.profile.value.bio} oninput={() => (dirty = true)}></textarea>
 										</label>
@@ -2785,53 +2711,13 @@ onMount(() => {
 									onJumpSiteSettings={() => openOtherSection("site")}
 								/>
 
-							<!-- ========== SIDEBAR ========== -->
+							<!-- ========== SIDEBAR (VISUAL LAYOUT EDITOR -> shirones/config/sidebarConfig.ts) ========== -->
 							{:else if editorKind === "sidebar"}
-								<div class="m3-form-grid">
-									<div class="m3-switch-row">
-										<span>启用侧边栏</span>
-										<Switch bind:checked={editorModel.value.enable} label="启用侧边栏" icons />
-									</div>
-									<label class="m3-field">
-										<span class="m3-field__label">编排模式（arrangement）</span>
-										<select class="m3-select" bind:value={editorModel.value.arrangement} onchange={() => (dirty = true)}>
-											<option value="dual">dual（桌面双侧栏）</option>
-											<option value="single">single（单侧栏）</option>
-										</select>
-									</label>
-									<label class="m3-field">
-										<span class="m3-field__label">主侧栏位置（side）</span>
-										<select class="m3-select" bind:value={editorModel.value.side} onchange={() => (dirty = true)}>
-											<option value="left">left（左侧）</option>
-											<option value="right">right（右侧）</option>
-										</select>
-									</label>
-								</div>
-								<Divider />
-								<div class="flex flex-col gap-3">
-									{#each editorModel.value.components as comp, idx (comp.type)}
-										<div class="m3-subcard items-center">
-											<div class="flex-1 min-w-0">
-												<div class="font-bold text-sm">{sidebarNames[comp.type] || comp.type} <code class="text-xs font-normal text-[var(--on-surface-variant)]">{comp.type}</code></div>
-												<div class="flex flex-wrap gap-2 mt-2">
-													<button type="button" class="shirone-tonal-pill" onclick={() => { comp.enable = !comp.enable; dirty = true; }}>
-														状态：{comp.enable ? "启用" : "停用"}
-													</button>
-													<button type="button" class="shirone-tonal-pill" onclick={() => { comp.column = comp.column === "secondary" ? "primary" : "secondary"; dirty = true; }}>
-														栏位：{comp.column === "secondary" ? "副栏" : "主栏"}
-													</button>
-													<button type="button" class="shirone-tonal-pill" onclick={() => { comp.slot = comp.slot === "sticky" ? "top" : "sticky"; dirty = true; }}>
-														定位：{comp.slot === "sticky" ? "吸顶 sticky" : "顶部 top"}
-													</button>
-												</div>
-											</div>
-											<div class="flex items-center gap-1">
-												<IconButton label="上移" onclick={() => moveSidebarItem(idx, -1)}><Icon icon="material-symbols:arrow-upward-rounded" /></IconButton>
-												<IconButton label="下移" onclick={() => moveSidebarItem(idx, 1)}><Icon icon="material-symbols:arrow-downward-rounded" /></IconButton>
-											</div>
-										</div>
-									{/each}
-								</div>
+								<SidebarLayoutEditor
+									bind:config={editorModel.value}
+									onChange={() => (dirty = true)}
+									onJumpNavBar={() => openOtherSection("navbar")}
+								/>
 
 							<!-- ========== ARRAY SECTIONS (PROJECTS WITH REAL SHIRONE ProjectCard + FRIENDS / SKILLS / TIMELINE / DEVICES) ========== -->
 							{:else if editorKind === "array" || editorKind === "devices"}
@@ -3156,6 +3042,10 @@ onMount(() => {
 .shirone-catalog-col {
 	position: sticky;
 	top: 5rem;
+	min-width: 0;
+}
+.shirone-editor-col {
+	min-width: 0;
 }
 .shirone-catalog-list {
 	display: flex;
@@ -3204,6 +3094,7 @@ onMount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: 0.4rem;
+	min-width: 0;
 }
 .m3-field__label {
 	font: var(--m3e-type-label-large);

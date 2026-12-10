@@ -100,9 +100,21 @@ import { siteConfig } from "@/config";
 		border-radius: var(--shape-corner-full);
 		font-size: 0.82rem;
 		font-weight: 700;
+		white-space: nowrap;
+		flex-shrink: 0;
 		color: var(--on-surface-variant);
 		text-decoration: none;
 		transition: background-color 150ms ease, color 150ms ease;
+	}
+
+	@media (max-width: 520px) {
+		.admin-topbar-badge {
+			display: none;
+		}
+		.admin-blog-link {
+			padding: 0 0.5rem;
+			font-size: 0.78rem;
+		}
 	}
 
 	.admin-blog-link:hover {

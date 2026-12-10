@@ -96,7 +96,7 @@ const pairs: ReadonlyArray<[string, string]> = [
 
 	// Module headers & catalogs
 	["文章管理", "Post Manager"],
-	["写作、预览、草稿切换与 Markdown 源码编辑", "Write, preview, manage drafts, and edit raw Markdown"],
+	["所见即所得写作、管理草稿与发布文章", "Visual WYSIWYG writing, drafts, and publishing"],
 	["文章目录", "Post List"],
 	["相册管理", "Album Manager"],
 	["相册信息与照片批量上传、删除", "Manage album metadata and upload or remove photos"],
@@ -129,10 +129,34 @@ const pairs: ReadonlyArray<[string, string]> = [
 	["预览", "Preview"],
 	["发布设置", "Publish Settings"],
 	["文章标题", "Post Title"],
+	["正文内容", "Body Content"],
 	["正文", "Body"],
-	["从这里开始写正文…", "Start writing here…"],
-	["高级功能：完整 Markdown 源码", "Advanced: Full Markdown Source"],
-	["将源码载入图形化编辑器", "Load Source into Editor"],
+	["可视化编辑", "Visual Editor"],
+	["Markdown 源码", "Markdown Source"],
+	["正在上传图片…", "Uploading images…"],
+	["传图", "Upload"],
+	["链接地址", "Link URL"],
+	["应用链接", "Apply Link"],
+	["图片地址或外链 URL", "Image Path or URL"],
+	["图片说明（可选）", "Alt Text (Optional)"],
+	["插入图片", "Insert Image"],
+	["代码块语言", "Code Language"],
+	["提示框样式", "Callout Style"],
+	["取消提示框", "Remove Callout"],
+	["表格操作", "Table Actions"],
+	["删除表格", "Delete Table"],
+	["一级标题", "Heading 1"],
+	["二级标题", "Heading 2"],
+	["三级标题", "Heading 3"],
+	["无序列表", "Bullet List"],
+	["有序列表", "Ordered List"],
+	["待办清单", "Task List"],
+	["引用块", "Blockquote"],
+	["代码块", "Code Block"],
+	["表格", "Table"],
+	["分割线", "Divider"],
+	["上传本地图片", "Upload Image"],
+	["插入图片外链", "Insert Image URL"],
 	["发布日期", "Published Date"],
 	["更新日期（可选）", "Updated Date (Optional)"],
 	["文章分类", "Category"],
@@ -192,7 +216,12 @@ const pairs: ReadonlyArray<[string, string]> = [
 	["默认主题色 Hue (0-360)", "Default Theme Hue (0-360)"],
 	["固定主题色", "Lock Theme Color"],
 	["站长资料", "Author Profile"],
-	["快速换头像", "Quick Upload"],
+	["侧栏与主页布局", "Sidebar & Home Layout"],
+	["布局预设", "Layout Presets"],
+	["极简双栏", "Minimal Dual"],
+	["完整双栏", "Full Dual"],
+	["单侧栏", "Single Sidebar"],
+	["页面布局实时预览", "Live Layout Preview"],
 	["站长名称", "Author Name"],
 	["站长简介", "Author Bio"],
 	["特色页面开关", "Feature Pages"],
@@ -353,7 +382,7 @@ let observer: MutationObserver | undefined;
 let scheduledFrame: number | undefined;
 
 const targetLanguage = $derived<UiLanguage>(language === "zh_CN" ? "en" : "zh_CN");
-const buttonText = $derived(language === "zh_CN" ? "EN" : "中");
+const buttonText = $derived(language === "zh_CN" ? "EN" : "ZH");
 const buttonLabel = $derived(language === "zh_CN" ? "切换为英文 / Switch to English" : "Switch to Chinese / 切换为中文");
 
 function translateValue(value: string, target: UiLanguage): string {

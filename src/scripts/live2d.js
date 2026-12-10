@@ -1,6 +1,7 @@
 import live2dSettings from "../../shirones/settings/live2d.json";
+import { languagePath, readLanguage } from "./site-language";
 
-const isAdminRoute = () => window.location.pathname.startsWith("/admin");
+const isAdminRoute = () => /^(?:\/zh-cn)?\/admin(?:\/|$)/.test(window.location.pathname);
 
 if (!isAdminRoute() && live2dSettings.enable !== false) {
   const desktop = window.matchMedia("(min-width: 769px)");
@@ -45,7 +46,7 @@ if (!isAdminRoute() && live2dSettings.enable !== false) {
     frame.addEventListener("load", () => {
       frame.contentWindow?.postMessage({ type: "l2d-init", config: widgetConfig }, origin);
     });
-    frame.src = "/pio/live2d-host.html";
+    frame.src = `/pio/live2d-host.html?lang=${readLanguage() === "zh_CN" ? "zh-CN" : "en"}`;
     document.body.append(frame);
   }
 
@@ -57,7 +58,7 @@ if (!isAdminRoute() && live2dSettings.enable !== false) {
       frame.style.opacity = "1";
       frame.style.pointerEvents = "auto";
     } else if (event.data.type === "l2d-action") {
-      if (event.data.action === "home") window.location.assign("/");
+      if (event.data.action === "home") window.location.assign(languagePath("/", readLanguage()));
       if (event.data.action === "scrollToTop") {
         const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
