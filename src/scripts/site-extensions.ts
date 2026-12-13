@@ -1,8 +1,56 @@
 import { mount, unmount } from "svelte";
+import { fabConfig } from "../../shirones/config/fabConfig";
 import SiteLanguageButton from "../components/site/SiteLanguageButton.svelte";
 import { languagePath, readLanguage } from "./site-language";
 let languageWidget: { target: HTMLElement; component: ReturnType<typeof mount> } | undefined;
 let scheduled = false;
+
+const fabOrder = new Map<string, number>();
+if (Array.isArray(fabConfig.items)) {
+  for (const item of fabConfig.items) {
+    if (item?.enable && typeof item.type === "string" && !fabOrder.has(item.type)) {
+      fabOrder.set(item.type, fabOrder.size);
+    }
+  }
+  for (const item of fabConfig.items) {
+    if (item && typeof item.type === "string" && !fabOrder.has(item.type)) {
+      fabOrder.set(item.type, fabOrder.size);
+    }
+  }
+}
+
+function getFabSlotType(slot: HTMLElement): string | null {
+  return slot.getAttribute("data-fab-type")
+    ?? slot.querySelector<HTMLElement>("[data-fab-type]")?.getAttribute("data-fab-type")
+    ?? null;
+}
+
+function syncFabOrder() {
+  if (!fabConfig.enable || fabOrder.size === 0) return;
+  const controls = document.getElementById("floating-controls");
+  if (!controls) return;
+  const slots = Array.from(controls.children).filter(
+    (child): child is HTMLElement => child instanceof HTMLElement && child.hasAttribute("data-fab-slot"),
+  );
+  if (slots.length < 2) return;
+
+  const ordered = slots
+    .map((slot, index) => {
+      const type = getFabSlotType(slot);
+      const rank = type !== null ? (fabOrder.get(type) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
+      return { slot, rank, index };
+    })
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ slot }) => slot);
+
+  if (ordered.every((slot, index) => slot === slots[index])) return;
+
+  for (let i = ordered.length - 2; i >= 0; i -= 1) {
+    if (ordered[i].nextElementSibling !== ordered[i + 1]) {
+      controls.insertBefore(ordered[i], ordered[i + 1]);
+    }
+  }
+}
 
 function clearLanguageWidget() {
   if (languageWidget) { void unmount(languageWidget.component); languageWidget.target.remove(); }
@@ -17,7 +65,11 @@ function toggleLanguage() {
 const observer = new MutationObserver((records) => {
   if (!languageWidget?.target.isConnected ||
     records.some(({ addedNodes }) => Array.from(addedNodes).some((node) =>
-      node instanceof Element && (node.id === "navbar" || node.querySelector("#navbar"))))) schedule();
+      node instanceof Element && (
+        node.id === "navbar" ||
+        node.id === "floating-controls" ||
+        Boolean(node.querySelector("#navbar, #floating-controls"))
+      )))) schedule();
 });
 
 function schedule() {
@@ -68,6 +120,7 @@ function syncUi() {
   }
   setBrandIcon();
   localizeFixedThemeLabels();
+  syncFabOrder();
   const spacer = document.querySelector("#navbar > div > .flex-1");
   if (spacer && !languageWidget?.target.isConnected) {
     if (languageWidget) void unmount(languageWidget.component);

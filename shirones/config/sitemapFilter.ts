@@ -50,5 +50,5 @@ export function isSitemapPageAllowed(
 				? ""
 				: pathname;
 	const [page] = relative.split("/").filter(Boolean);
-	return !getDisabledPages().includes(page ?? "");
+	return page !== "admin" && !getDisabledPages().includes(page ?? "");
 }

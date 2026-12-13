@@ -1,6 +1,7 @@
 <script lang="ts">
 import FAB from "@components/atoms/action/FAB.svelte";
 import { onDestroy, onMount } from "svelte";
+import { MANAGED_TRANSLATION_PAIRS, translateManagedDynamic } from "./managedTranslations";
 
 let { size = "regular" }: { size?: "small" | "regular" } = $props();
 
@@ -368,11 +369,265 @@ const pairs: ReadonlyArray<[string, string]> = [
 	["含关闭页面", "Has Disabled Page"],
 	["在导航中隐藏", "Hide in Nav"],
 	["去开启页面", "Enable Page"],
+
+	// Special Features Module
+	["特色功能", "Special Features"],
+	["特色功能分组导航", "Special feature section navigation"],
+	["桌面右键菜单", "Desktop Context Menu"],
+	["图片辉光占位", "Image Tonal Bloom"],
+	["Umami 访问统计", "Umami Analytics"],
+	["LLMs.txt 与 AI 检索", "LLMs.txt & AI Indexing"],
+	["订阅与机器可读输出", "Feeds & Machine-Readable Outputs"],
+	["保存已修改项", "Save Modified"],
+	["保存此项", "Save Section"],
+	["重新读取", "Reload"],
+	["未保存", "Unsaved"],
+	["只读状态", "Read-Only"],
+	["始终生成", "Always Generated"],
+	["已关闭", "Off"],
+	["未启用", "Inactive"],
+	["恢复默认参数", "Reset Defaults"],
+	["复制链接", "Copy Link"],
+	[
+		"以下前 4 项分别对应独立配置文件，支持分组单独保存与重新读取，互不覆盖；保存后需重新构建部署生效。",
+		"The first 4 groups map to separate config files and can be saved or reloaded independently without overwriting each other. Changes take effect after rebuild & deploy.",
+	],
+	["启用桌面右键菜单", "Enable Desktop Context Menu"],
+	[
+		"仅在桌面端精细指针设备生效；输入框自动保留原生右键菜单。",
+		"Active on desktop fine-pointer devices only; native menus are kept in editable inputs.",
+	],
+	["可选菜单动作", "Available Menu Actions"],
+	["复制选中文本", "Copy Selected Text"],
+	["仅在页面存在选中文字时显示", "Shown only when text is selected on the page"],
+	["页面向下滚动后显示，平滑回到顶部", "Shown after scrolling down for smooth scroll to top"],
+	["复制页面链接", "Copy Page Link"],
+	["一键复制当前页面分享链接", "Copy the current page URL with one click"],
+	["已启用动作展示顺序", "Enabled Action Order"],
+	["当前未选择任何动作，启用后右键菜单不会弹出。", "No actions selected. The context menu will not open even when enabled."],
+	["已保留页面限定配置：", "Preserved page restrictions:"],
+	["启用 Tonal Bloom 图片辉光占位", "Enable Tonal Bloom Image Placeholder"],
+	[
+		"图片加载前锁定尺寸并展示色调辉光；关闭后零额外 DOM 与开销。",
+		"Locks dimensions with a tonal glow before images load; zero extra DOM or overhead when disabled.",
+	],
+	["模糊半径（px，0–100）", "Blur Radius (px, 0–100)"],
+	["默认 20 px，控制辉光扩散柔和度。", "Default 20 px; controls glow softness."],
+	["图层不透明度（0–1）", "Layer Opacity (0–1)"],
+	["默认 0.7，支持 0 到 1 之间的小数。", "Default 0.7; decimal between 0 and 1."],
+	["淡入过渡时长（ms，0–3000）", "Fade Transition Duration (ms, 0–3000)"],
+	["默认 300 ms，图片就绪后的渐显时长。", "Default 300 ms; fade-in duration once loaded."],
+	["推荐默认值：20 px · 0.7 · 300 ms", "Recommended defaults: 20 px · 0.7 · 300 ms"],
+	["模糊半径需在 0 至 100 px 之间。", "Blur radius must be between 0 and 100 px."],
+	["不透明度需在 0 至 1 之间。", "Opacity must be between 0 and 1."],
+	["过渡时长需在 0 至 3000 ms 之间。", "Transition duration must be between 0 and 3000 ms."],
+	["安全提示：仅填写公开信息，禁止填写密钥", "Security Notice: Public values only — never enter secrets"],
+	[
+		"此配置会直接写入公开静态页面与仓库源码。仅可填写公开分享链接、公开 Website ID 与采集脚本 URL，严禁填写 API Key、Bearer Token、密码或任何私密凭据。",
+		"This config is written directly into public static pages and repository source. Enter only a public Share URL, public Website ID, and Script URL. Never enter API keys, Bearer tokens, passwords, or private credentials.",
+	],
+	["启用 Umami 访问统计", "Enable Umami Analytics"],
+	["关闭时不加载任何外部统计脚本与 DOM，保持零额外负担。", "Loads zero external scripts or DOM when disabled."],
+	["公开统计展示 + 访问采集", "Public Stats + Tracking"],
+	["仅公开统计展示", "Public Stats Only"],
+	["仅访问采集", "Tracking Only"],
+	["待完善公开参数", "Incomplete Public Config"],
+	["公开分享链接（shareUrl，可选）", "Public Share URL (shareUrl, optional)"],
+	["用于在前台读取公开访问量展示；仅需采集时可留空。", "Used to display public view counts; leave empty for tracking only."],
+	["网站公开 ID（websiteId，UUID）", "Public Website ID (websiteId, UUID)"],
+	["Umami 后台提供的公开 UUID，需与采集脚本 URL 成对填写。", "Public UUID from Umami; must be paired with Script URL."],
+	["采集脚本链接（scriptUrl）", "Tracker Script URL (scriptUrl)"],
+	["以 https:// 开头的 Umami 公开采集脚本地址。", "Public Umami tracking script URL starting with https://."],
+	["公开分享链接不能包含空格。", "Public Share URL cannot contain spaces."],
+	["采集脚本链接不能包含空格。", "Script URL cannot contain spaces."],
+	["禁止在公开前端配置中填写密钥、Token 或凭据。", "Secrets, tokens, or credentials are not allowed in public frontend config."],
+	["请输入有效的 https:// 公开链接。", "Enter a valid public https:// URL."],
+	["请使用 https:// 开头的公开地址。", "URL must start with https://."],
+	["请输入包含有效域名的公开链接。", "Enter a public URL with a valid domain."],
+	["禁止在链接中包含账号密码或认证凭据。", "Embedded credentials in URLs are not allowed."],
+	["请填写完整的公开资源路径。", "Enter a complete public resource path."],
+	[
+		"Website ID 需为标准公开 UUID（如 12345678-1234-1234-1234-1234567890ab）。",
+		"Website ID must be a standard public UUID (e.g. 12345678-1234-1234-1234-1234567890ab).",
+	],
+	["Website ID 与采集脚本 URL 需成对填写才能启用访问采集。", "Website ID and Script URL must both be filled to enable tracking."],
+	[
+		"开启统计后，请至少填写公开分享 URL，或成对填写 Website ID 与采集脚本 URL。",
+		"When enabled, provide a public Share URL or both Website ID and Script URL.",
+	],
+	["启用 LLMs.txt 端点", "Enable LLMs.txt Endpoints"],
+	["关闭后不输出静态文件，访问返回 404。", "Skips static generation and returns 404 when disabled."],
+	["生成全量正文（llms-full.txt）", "Generate Full Text (llms-full.txt)"],
+	["关闭时仅生成目录索引 /llms.txt。", "Only /llms.txt directory index is generated when off."],
+	["单篇摘要最大字数（20–2000）", "Max Summary Length (20–2000)"],
+	["仅作用于 /llms.txt 目录摘要，不影响全文输出。", "Applies to /llms.txt summaries only; does not affect full text."],
+	["敏感标签黑名单（逗号分隔）", "Excluded Tags (comma-separated)"],
+	["命中任意标签的文章将从 LLM 索引与全文中剔除。", "Posts with any listed tag are excluded from LLM outputs."],
+	["敏感分类黑名单（逗号分隔）", "Excluded Categories (comma-separated)"],
+	[
+		"加密文章、草稿与未列出文章已自动隔离，此处可追加按分类排除。",
+		"Encrypted, draft, and hidden posts are excluded automatically; add categories to exclude here.",
+	],
+	["站点 AI 自我介绍（可选）", "Site Summary for AI (Optional)"],
+	["留空时自动回退为站点副标题或站长简介", "Leave blank to fall back to site subtitle or author bio"],
+	["核心引导页面（corePages）", "Core Pages (corePages)"],
+	["添加核心页面", "Add Core Page"],
+	["页面标题", "Page Title"],
+	["页面路径或链接", "Path or URL"],
+	["页面说明（可选）", "Page Description (Optional)"],
+	["简短介绍该页面用途", "Brief description of this page"],
+	["核心引导页面为空时，构建期将不输出 Core Pages 段落。", "When empty, the Core Pages section is omitted at build time."],
+	["自定义扩展章节（customSections）", "Custom Sections (customSections)"],
+	["可选向 AI 额外推荐开源项目、文档或外部链接章节。", "Optionally recommend extra open-source projects, docs, or links to AI models."],
+	["添加扩展章节", "Add Section"],
+	["扩展章节", "Custom Section"],
+	["移除章节", "Remove Section"],
+	["章节标题", "Section Title"],
+	["章节说明（可选）", "Section Description (Optional)"],
+	["章节简介", "Brief section summary"],
+	["条目标题", "Item Title"],
+	["条目链接", "Item URL"],
+	["条目说明（可选）", "Item Description (Optional)"],
+	["摘要截断字数需为 20 至 2000 之间的整数。", "Summary max length must be an integer between 20 and 2000."],
+	["核心引导页面的标题不能为空。", "Core page title cannot be empty."],
+	["核心引导页面链接需以 / 或 http(s):// 开头。", "Core page URL must start with / or http(s)://."],
+	["自定义扩展章节的标题不能为空。", "Custom section title cannot be empty."],
+	["自定义扩展条目的标题不能为空。", "Custom section item title cannot be empty."],
+	["自定义扩展条目链接需以 / 或 http(s):// 开头。", "Custom section item URL must start with / or http(s)://."],
+	["站点基准域名：", "Site Base Origin:"],
+	[
+		"RSS、Atom、Sitemap 与 robots.txt 在双语构建期始终自动生成且不可关闭；LLMs 端点状态跟随上方已保存的 LLMs.txt 配置。",
+		"RSS, Atom, Sitemap, and robots.txt are always generated in bilingual builds and cannot be disabled. LLMs endpoint status reflects the saved LLMs.txt config above.",
+	],
+	[
+		"上方 LLMs.txt 配置有未保存修改，下方状态仍展示当前已保存配置；保存并重新部署后生效。",
+		"LLMs.txt has unsaved edits above. Status below shows the currently saved config and updates after saving and redeploying.",
+	],
+	["RSS 订阅", "RSS Feed"],
+	["标准 RSS 2.0 订阅源，供阅读器订阅更新。", "Standard RSS 2.0 feed for feed readers."],
+	["Atom 订阅", "Atom Feed"],
+	["标准 Atom 1.0 订阅源，兼容主流 RSS/Atom 客户端。", "Standard Atom 1.0 feed for RSS/Atom clients."],
+	["站点地图（Sitemap）", "Sitemap Index"],
+	["供搜索引擎收录公开页面的 XML 站点地图索引。", "XML sitemap index for search engine indexing."],
+	["爬虫协议（robots.txt）", "Crawler Rules (robots.txt)"],
+	["声明抓取规则与双语 Sitemap 入口地址。", "Declares crawler rules and bilingual sitemap entries."],
+	["AI 精简索引（llms.txt）", "AI Index (llms.txt)"],
+	["受上方 LLMs.txt 总开关控制，面向大模型的站点结构化目录。", "Controlled by the LLMs.txt master switch above; structured site directory for LLMs."],
+	["AI 全文汇编（llms-full.txt）", "AI Full Archive (llms-full.txt)"],
+	["受上方 LLMs.txt 总开关与全量正文开关共同控制。", "Controlled by both the LLMs.txt master switch and full-text switch above."],
+
+	// Post Settings (hidden / comment / series / seriesOrder)
+	["所属专栏（series）", "Series (series)"],
+	["管理专栏", "Manage Series"],
+	["不归属任何专栏", "No series"],
+	["专栏内排序（可选整数）", "Series Order (Optional Integer)"],
+	["留空按发布时间排序，如 1、2、3", "Leave blank to sort by publish date, e.g. 1, 2, 3"],
+	["仅接受整数（如 1、2、3），清空后将移除 seriesOrder 字段。", "Integers only (e.g. 1, 2, 3); clearing removes the seriesOrder field."],
+	["专栏排序需为整数（可留空）。", "Series order must be an integer (or blank)."],
+	["专栏排序需为有效整数。", "Series order must be a valid integer."],
+	["草稿不会在正式站点构建与公开输出。", "Drafts are excluded from production builds and public output."],
+	["置顶后将优先展示在文章列表顶部。", "Pinned posts appear at the top of the post list."],
+	["隐藏文章（未列出）", "Unlisted Post (Hidden)"],
+	["直链仍公开", "Direct Link Still Public"],
+	["仅直链", "Unlisted"],
+	[
+		"开启后将从首页、归档、专栏、标签、搜索、订阅源与站点地图隐藏，但页面仍会正常生成，知晓直链的访客依然可以公开访问（非私密加密）。",
+		"Hides this post from Home, Archive, Series, Tags, Search, Feeds, and Sitemap, while the page is still generated and publicly accessible via direct link (not password-protected).",
+	],
+	["允许文章评论", "Allow Comments"],
+	[
+		"关闭后将在本文 frontmatter 写入 comment: false，仅对当前文章关闭评论区。",
+		"When off, writes comment: false to this post's frontmatter to disable comments for this post only.",
+	],
+
+	// Series Management
+	["专栏", "Series"],
+	["专栏管理", "Series Manager"],
+	["管理专栏元信息、连载状态与 Markdown 简介", "Manage series metadata, status, and Markdown overview"],
+	["专栏目录", "Series Directory"],
+	["专栏系列", "Series Collections"],
+	["新建专栏", "New Series"],
+	["暂无专栏，点击右上角「新建专栏」创建。", "No series yet. Click 'New Series' to create one."],
+	["专栏对应仓库文件", "Series repository file"],
+	[
+		"。为避免已归属文章的专栏引用失效，暂不支持删除或重命名已有专栏。",
+		". Deleting or renaming existing series is disabled to prevent breaking post references.",
+	],
+	["专栏标题", "Series Title"],
+	["例如：前端架构笔记", "e.g. Frontend Architecture Notes"],
+	["专栏标识（slug）", "Series Slug"],
+	["专栏标识（只读）", "Series Slug (Read-Only)"],
+	["例如：frontend-notes", "e.g. frontend-notes"],
+	["仅支持小写字母、数字和短横线，创建后不可重命名。", "Lowercase letters, digits, and hyphens only; cannot be renamed after creation."],
+	["已有专栏禁止重命名与删除，以保持文章归属稳定。", "Existing series cannot be renamed or deleted to preserve post links."],
+	["专栏状态", "Series Status"],
+	["连载中（ongoing）", "Ongoing (ongoing)"],
+	["已完结（completed）", "Completed (completed)"],
+	["连载中", "Ongoing"],
+	["已完结", "Completed"],
+	["默认文章分类（可选）", "Default Category (Optional)"],
+	["留空则不指定默认分类", "Leave blank for no default category"],
+	["归属此专栏的文章未单独设置分类时可参考此默认分类。", "Fallback category for posts in this series without an explicit category."],
+	["专栏简介正文（Markdown）", "Series Overview (Markdown)"],
+	["编写专栏介绍、阅读路线或背景说明，支持 Markdown 排版与插图…", "Write a series overview, reading guide, or background notes in Markdown…"],
+	["归属此专栏的文章", "Posts in This Series"],
+	["可在「文章管理 → 发布设置」中调整文章归属与排序", "Adjust post assignment and order under Posts → Publish Settings"],
+	["暂无文章归属此专栏，可在「文章管理 → 发布设置」中将文章关联到此专栏。", "No posts assigned yet. Assign posts under Posts → Publish Settings."],
+	["请填写专栏标识（slug）。", "Please enter a series slug."],
+	["专栏标识长度不能超过 64 个字符。", "Series slug cannot exceed 64 characters."],
+	[
+		"专栏标识仅支持小写字母、数字和短横线，且不能以短横线开头或结尾。",
+		"Slug may only contain lowercase letters, digits, and hyphens, without leading or trailing hyphens.",
+	],
+	[
+		"该专栏标识已存在，请更换其他标识以避免覆盖已有专栏。",
+		"This series slug already exists. Choose another slug to avoid overwriting it.",
+	],
+
+	// Profile Social Links
+	["社交链接", "Social Links"],
+	["添加社交链接", "Add Social Link"],
+	["常用图标", "Icon Presets"],
+	["链接名称", "Link Name"],
+	["例如：GitHub / Bilibili", "e.g. GitHub / Bilibili"],
+	["图标名称（Iconify）", "Icon Name (Iconify)"],
+	["例如：fa7-brands:github", "e.g. fa7-brands:github"],
+	["https://... 或 mailto:you@example.com 或 /rss.xml", "https://..., mailto:you@example.com, or /rss.xml"],
+	["暂无社交链接，点击右上角「添加社交链接」添加。", "No social links yet. Click 'Add Social Link' to add one."],
+	["请填写链接名称。", "Please enter a link name."],
+	["请填写图标名称。", "Please enter an icon name."],
+	["图标格式需为 集合名:图标名（如 fa7-brands:github）。", "Icon must use prefix:name format (e.g. fa7-brands:github)."],
+	["请填写链接地址。", "Please enter a link URL."],
+	["链接地址不能包含空格。", "Link URL cannot contain spaces."],
+	["请填写有效的 http(s)://、mailto: 或站内 / 开头链接。", "Enter a valid http(s)://, mailto:, or internal / path URL."],
+
+	// 6 New Managed Settings Sections
+	["文章详情页", "Article Page"],
+	["文章详情页配置", "Article Page Settings"],
+	["版权声明", "License"],
+	["文章版权声明配置", "Article License Settings"],
+	["评论系统", "Comments"],
+	["评论系统配置", "Comment System Settings"],
+	["悬浮按钮", "Floating Actions (FAB)"],
+	["悬浮操作栏配置", "Floating Action Bar Settings"],
+	["游戏展示", "Games Showcase"],
+	["游戏展示数据管理", "Games Data Manager"],
+	["探索 / AI 工具", "Compass / AI Tools"],
+	["探索与 AI 工具清单", "Compass & AI Tools"],
+	[
+		"页面显示总开关仍在「网站信息」的特色页面开关中管理，此处仅编辑数据内容，互不覆盖。",
+		"The page visibility toggle is still managed under Site Info → Feature Pages. This section edits data entries only without overwriting switches.",
+	],
+	["前往网站信息", "Go to Site Info"],
 ];
 
 const zhToEn = new Map<string, string>();
 const enToZh = new Map<string, string>();
 for (const [zh, en] of pairs) {
+	if (!zhToEn.has(zh)) zhToEn.set(zh, en);
+	if (!enToZh.has(en)) enToZh.set(en, zh);
+}
+for (const [zh, en] of MANAGED_TRANSLATION_PAIRS) {
 	if (!zhToEn.has(zh)) zhToEn.set(zh, en);
 	if (!enToZh.has(en)) enToZh.set(en, zh);
 }
@@ -389,10 +644,15 @@ function translateValue(value: string, target: UiLanguage): string {
 	const trimmed = value.trim();
 	if (!trimmed) return value;
 	const map = target === "en" ? zhToEn : enToZh;
-	const exact = map.get(trimmed);
-	if (exact && exact !== trimmed) {
+	let translated = map.get(trimmed);
+	if (!translated) {
+		const collapsed = trimmed.replace(/\s+/g, " ");
+		if (collapsed !== trimmed) translated = map.get(collapsed);
+		if (!translated) translated = translateManagedDynamic(collapsed, target) ?? undefined;
+	}
+	if (translated && translated !== trimmed) {
 		const start = value.indexOf(trimmed);
-		return `${value.slice(0, start)}${exact}${value.slice(start + trimmed.length)}`;
+		return `${value.slice(0, start)}${translated}${value.slice(start + trimmed.length)}`;
 	}
 	return value;
 }
@@ -404,7 +664,17 @@ function translateNode(node: Node, target: UiLanguage) {
 		if (nextValue !== textNode.data) textNode.data = nextValue;
 		return;
 	}
-	if (!(node instanceof Element) || node.matches(EXCLUDED_SELECTOR)) return;
+	if (!(node instanceof Element)) return;
+	if (node.tagName === "TEXTAREA") {
+		for (const attr of ["placeholder", "aria-label"]) {
+			const val = node.getAttribute(attr);
+			if (!val) continue;
+			const nextVal = translateValue(val, target);
+			if (nextVal !== val) node.setAttribute(attr, nextVal);
+		}
+		return;
+	}
+	if (node.matches(EXCLUDED_SELECTOR)) return;
 	for (const attr of TRANSLATABLE_ATTRIBUTES) {
 		const val = node.getAttribute(attr);
 		if (!val) continue;

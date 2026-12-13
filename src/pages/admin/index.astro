@@ -9,6 +9,7 @@ import AdminTopBar from "../../components/admin/AdminTopBar.astro";
 ---
 
 <Layout title="TakiyuUI Studio" description="TakiyuUI 博客内容管理工作台" page="home">
+	<meta slot="head" name="robots" content="noindex,nofollow" />
 	<header id="top-row" class="z-50 pointer-events-none relative transition-all duration-700 max-w-[var(--page-width)] px-0 md:px-4 mx-auto">
 		<div id="navbar-wrapper" class="pointer-events-auto sticky top-0 transition-all">
 			<AdminTopBar />

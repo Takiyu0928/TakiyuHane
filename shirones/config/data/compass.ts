@@ -38,6 +38,8 @@ export interface CompassShelf {
 }
 
 const groups = new Map<string, CompassShelf>();
+const locale = import.meta.env?.PUBLIC_TAKIYU_UI_LOCALE ??
+	(typeof process !== "undefined" ? process.env.PUBLIC_TAKIYU_UI_LOCALE : undefined) ?? "en";
 const groupLabels: Record<string, string> = {
 	chat: "AI · Chat", coding: "AI · Coding", image: "AI · Images", audio: "AI · Audio",
 	video: "AI · Video", writing: "AI · Writing", search: "AI · Search", other: "AI · Other",
@@ -50,7 +52,8 @@ for (const tool of aiToolsData) {
 		group = { key: tool.category, name: groupLabels[tool.category] ?? tool.category, icon: tool.icon, entries: [] };
 		groups.set(tool.category, group);
 	}
-	group.entries.push({ label: tool.name, href: tool.url, note: getLocaleString(tool.description, "en"), icon: tool.icon });
+	const note = getLocaleString(tool.description, locale) || getLocaleString(tool.description, "en");
+	group.entries.push({ label: tool.name, href: tool.url, note, icon: tool.icon });
 }
 
 export const compassData: CompassShelf[] = [...groups.values()];

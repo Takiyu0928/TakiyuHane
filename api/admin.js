@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import ts from "typescript";
+import { validateManagedSettings } from "../lib/managed-settings.js";
 
 const COOKIE = "takiyu_admin_v2";
 const SESSION_AGE = 60 * 60 * 12;
@@ -336,11 +337,73 @@ export function serialize(value, depth = 0) {
     .join("\n")}\n${pad}}`;
 }
 
+const featureModels = new Set(["contextMenuConfig", "imageBloomConfig", "umamiConfig", "llmsConfig"]);
+
+function validateFeature(variable, value) {
+  if (typeof value?.enable !== "boolean") throw new Error("请指定功能开关。");
+  if (variable === "contextMenuConfig") {
+    const actions = ["copySelection", "backToTop", "sharePageLink"];
+    if (!Array.isArray(value.actions) || value.actions.some((item) => !actions.includes(item)) ||
+        (value.enable && !value.actions.length)) throw new Error("请选择有效的右键菜单操作。");
+  }
+  if (variable === "imageBloomConfig") {
+    const numbers = [value.blurRadius, value.opacity, value.transitionDuration];
+    if (numbers.some((n) => !Number.isFinite(n) || n < 0) || value.opacity > 1) {
+      throw new Error("辉光参数应为非负数，透明度范围为 0 到 1。");
+    }
+  }
+  if (variable === "umamiConfig") {
+    const { shareUrl, scriptUrl, websiteId } = value;
+    for (const url of [shareUrl, scriptUrl]) {
+      if (!url) continue;
+      const parsed = URL.canParse(url) && new URL(url);
+      if (!parsed || !["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
+        throw new Error("Umami 地址必须是不含凭据的公开 HTTP(S) 地址。");
+      }
+    }
+    if (value.enable && (!shareUrl && !scriptUrl || Boolean(scriptUrl) !== Boolean(websiteId?.trim()))) {
+      throw new Error("请填写公开分享地址，或同时填写网站 ID 和采集脚本地址。");
+    }
+  }
+  if (variable === "llmsConfig" && (typeof value.generateFull !== "boolean" ||
+      !Number.isInteger(value.descriptionMaxLength) || value.descriptionMaxLength < 1)) {
+    throw new Error("请检查 LLM 全文开关和摘要长度。");
+  }
+}
+
+// Edit leaf values from right to left to retain inline documentation and source offsets.
+function patchSettings(source, node, previous, next, depth = 0) {
+  const start = node.getStart(source);
+  const original = source.text.slice(start, node.end);
+  if (JSON.stringify(previous) === JSON.stringify(next)) return original;
+  if (!ts.isObjectLiteralExpression(node) || !next || typeof next !== "object" || Array.isArray(next)) {
+    return serialize(next, depth);
+  }
+  const props = node.properties.filter(ts.isPropertyAssignment);
+  if (Object.keys(next).some((key) => !props.some((prop) => prop.name.text === key))) {
+    return serialize(next, depth);
+  }
+  let result = original;
+  for (const prop of props.reverse()) {
+    const key = prop.name.text;
+    if (!Object.hasOwn(next, key)) continue;
+    const field = prop.initializer;
+    const content = patchSettings(source, field, previous[key], next[key], depth + 1);
+    result = result.slice(0, field.getStart(source) - start) + content + result.slice(field.end - start);
+  }
+  return result;
+}
+
 export function replaceModelValue(sourceText, variable, value) {
   const parsed = findVariable(sourceText, variable);
+  const managed = validateManagedSettings(variable, value);
+  if (featureModels.has(variable)) validateFeature(variable, value);
   const start = parsed.target.getStart(parsed.source);
   const end = parsed.target.getEnd();
-  return `${sourceText.slice(0, start)}${serialize(value)}${sourceText.slice(end)}`;
+  const content = managed || featureModels.has(variable)
+    ? patchSettings(parsed.source, parsed.target, parsed.value, value)
+    : serialize(value);
+  return `${sourceText.slice(0, start)}${content}${sourceText.slice(end)}`;
 }
 
 async function readModel(path, variable) {

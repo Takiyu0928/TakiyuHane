@@ -17,34 +17,58 @@ import type { CalendarPost } from "@utils/calendar-data";
 import type { ProjectItem, ProjectPhase } from "@/types/projectsConfig";
 import { onMount } from "svelte";
 import ImageField from "./ImageField.svelte";
+import ManagedSettingsEditor from "./ManagedSettingsEditor.svelte";
 import NavBarEditor from "./NavBarEditor.svelte";
 import RichMarkdownEditor from "./RichMarkdownEditor.svelte";
+import SeriesEditor, { type SeriesEditorModel } from "./SeriesEditor.svelte";
 import SidebarLayoutEditor from "./SidebarLayoutEditor.svelte";
+import SpecialFeaturesEditor, { type SpecialFeaturesModel } from "./SpecialFeaturesEditor.svelte";
 import {
 	adminApi,
 	arraySchemas,
 	clone,
+	DEFAULT_CONTEXT_MENU_CONFIG,
+	DEFAULT_IMAGE_BLOOM_CONFIG,
 	DEFAULT_LIVE2D_SETTINGS,
+	DEFAULT_LLMS_CONFIG,
 	DEFAULT_NAV_BAR_SETTINGS,
+	DEFAULT_UMAMI_CONFIG,
 	FEATURE_CONFIG_FILES,
 	featurePageLabels,
 	fileBase64,
 	fileName,
+	isManagedSettingSection,
+	MANAGED_SETTING_SECTIONS,
 	otherSections,
 	parseFrontmatter,
+	PROFILE_SOCIAL_ICON_CHOICES,
 	rawText,
 	resolveImageUrl,
 	serializePostPreservingRaw,
+	serializeSeriesPreservingRaw,
 	sidebarNames,
 	slugify,
+	SPECIAL_FEATURE_CONFIGS,
 	stringifyMoment,
+	validateImageBloomConfig,
+	validateLlmsConfig,
+	validateProfileLinks,
+	validateSeriesOrderText,
+	validateSeriesSlug,
+	validateUmamiConfig,
+	type ContextMenuActionId,
 	type FieldSpec,
+	type ManagedSettingSectionId,
 	type NavBarMenuItem,
+	type ProfileLinkItem,
 	type RepoInfo,
+	type SeriesEntry,
+	type SeriesStatus,
+	type SpecialFeatureKey,
 	type TreeFile,
 } from "./adminApi";
 
-type ModuleId = "home" | "posts" | "albums" | "diary" | "other";
+type ModuleId = "home" | "posts" | "series" | "albums" | "diary" | "other";
 
 interface PostEntry {
 	path: string;
@@ -58,6 +82,10 @@ interface PostEntry {
 	image: string;
 	words: number;
 	draft: boolean;
+	hidden: boolean;
+	comment: boolean;
+	series: string;
+	seriesOrder?: number;
 	unreadable?: boolean;
 	about?: boolean;
 }
@@ -65,6 +93,7 @@ interface PostEntry {
 const modulesMeta: Record<ModuleId, { label: string; title: string; subtitle: string; icon: string; catalog: string }> = {
 	home: { label: "概览", title: "TakiyuUI Studio", subtitle: "文章、草稿、相册与站点设置一览", icon: "material-symbols:dashboard-outline-rounded", catalog: "" },
 	posts: { label: "文章", title: "文章管理", subtitle: "所见即所得写作、管理草稿与发布文章", icon: "material-symbols:article-outline-rounded", catalog: "文章目录" },
+	series: { label: "专栏", title: "专栏管理", subtitle: "管理专栏元信息、连载状态与 Markdown 简介", icon: "material-symbols:auto-stories-outline-rounded", catalog: "专栏目录" },
 	albums: { label: "相册", title: "相册管理", subtitle: "整理相册信息与批量上传照片", icon: "material-symbols:photo-library-outline-rounded", catalog: "相册目录" },
 	diary: { label: "日记", title: "日记管理", subtitle: "记录日常片段、心情、地点与配图", icon: "material-symbols:auto-awesome-outline-rounded", catalog: "日记目录" },
 	other: { label: "站点", title: "站点设置", subtitle: "配置站点资料、项目展示、横幅、公告、导航与侧栏", icon: "material-symbols:tune-rounded", catalog: "设置分类" },
@@ -92,6 +121,7 @@ let pendingLeaveResolve: ((discard: boolean) => void) | null = null;
 
 // Catalog Data
 let postList = $state<PostEntry[]>([]);
+let seriesList = $state<SeriesEntry[]>([]);
 let albumList = $state<{ id: string; title: string; date: string; subtitle: string; count: number; cover: string }[]>([]);
 let diaryList = $state<{ path: string; id: string; content: string; date: string; location: string; mood: string; tags: string[] }[]>([]);
 let projectsCount = $state(0);
@@ -105,6 +135,8 @@ let postView = $state("write");
 let editorDocSeq = $state(0);
 let projectFilter = $state("all");
 let highlightedProjectIdx = $state<number | null>(null);
+let savingFeatureGroup = $state<SpecialFeatureKey | "all" | null>(null);
+let profileLinkIconPicker = $state<number | null>(null);
 
 // File input helpers
 let fileInputEl = $state<HTMLInputElement | null>(null);
@@ -197,6 +229,16 @@ function getPostPaths(): string[] {
 	return files.filter((f) => /^shirones\/content\/posts\/.+\.mdx?$/.test(f.path)).map((f) => f.path);
 }
 
+function getSeriesPaths(): string[] {
+	return files.filter((f) => /^shirones\/content\/series\/.+\.md$/i.test(f.path)).map((f) => f.path);
+}
+
+function seriesSlugFromPath(path: string): string {
+	return String(path)
+		.replace(/^shirones\/content\/series\//i, "")
+		.replace(/\.md$/i, "");
+}
+
 function getMomentPaths(): string[] {
 	return files.filter((f) => /^shirones\/content\/moments\/.+\.md$/.test(f.path)).map((f) => f.path);
 }
@@ -233,6 +275,7 @@ async function loadPostsCatalog() {
 				const { data, body } = parseFrontmatter(content);
 				const tags = Array.isArray(data.tags) ? data.tags : [];
 				const plain = String(body || "").replace(/```[\s\S]*?```/g, "").replace(/[#>*`[\]()!-]/g, " ").replace(/\s+/g, " ").trim();
+				const orderCheck = validateSeriesOrderText(data.seriesOrder === undefined || data.seriesOrder === null ? "" : String(data.seriesOrder));
 				return {
 					path,
 					title: data.title || fileName(path),
@@ -245,6 +288,10 @@ async function loadPostsCatalog() {
 					image: data.image || "",
 					words: plain.length,
 					draft: data.draft === true,
+					hidden: data.hidden === true,
+					comment: data.comment !== false,
+					series: String(data.series ?? "").trim(),
+					seriesOrder: orderCheck.valid ? orderCheck.value : undefined,
 				};
 			} catch {
 				return {
@@ -259,6 +306,9 @@ async function loadPostsCatalog() {
 					image: "",
 					words: 0,
 					draft: false,
+					hidden: false,
+					comment: true,
+					series: "",
 					unreadable: true,
 				};
 			}
@@ -266,6 +316,41 @@ async function loadPostsCatalog() {
 	);
 	entries.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 	postList = entries;
+}
+
+async function loadSeriesCatalog() {
+	const entries = await Promise.all(
+		getSeriesPaths().map(async (path): Promise<SeriesEntry> => {
+			const slug = seriesSlugFromPath(path);
+			try {
+				const { content } = await readFile(path);
+				const { data, body } = parseFrontmatter(content);
+				const status: SeriesStatus = data.status === "completed" ? "completed" : "ongoing";
+				return {
+					path,
+					slug,
+					title: String(data.title || slug),
+					status,
+					defaultCategory: String(data.defaultCategory ?? "").trim(),
+					body: String(body || "").trim(),
+					postCount: 0,
+				};
+			} catch {
+				return {
+					path,
+					slug,
+					title: slug,
+					status: "ongoing",
+					defaultCategory: "",
+					body: "",
+					postCount: 0,
+					unreadable: true,
+				};
+			}
+		}),
+	);
+	entries.sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
+	seriesList = entries;
 }
 
 async function loadAlbumsCatalog() {
@@ -315,7 +400,7 @@ async function loadDiaryCatalog() {
 }
 
 async function loadDashboardSummary() {
-	await Promise.all([loadPostsCatalog(), loadAlbumsCatalog(), loadDiaryCatalog()]);
+	await Promise.all([loadPostsCatalog(), loadSeriesCatalog(), loadAlbumsCatalog(), loadDiaryCatalog()]);
 	const [projRes, profRes] = await Promise.allSettled([
 		readModel("shirones/config/data/projects.ts", "projectsData"),
 		readModel("shirones/config/profileConfig.ts", "profileConfig"),
@@ -381,13 +466,44 @@ const calendarData = $derived.by(() => {
 const draftsList = $derived(postList.filter((p) => p.draft));
 
 // Filtered Catalog Lists
+const seriesPostCounts = $derived.by(() => {
+	const counts: Record<string, number> = {};
+	for (const p of postList) {
+		if (p.series) counts[p.series] = (counts[p.series] || 0) + 1;
+	}
+	return counts;
+});
+
+const existingSeriesSlugs = $derived(
+	[...new Set([...seriesList.map((s) => s.slug), ...getSeriesPaths().map((p) => seriesSlugFromPath(p))])],
+);
+
+const postSeriesOrderCheck = $derived(
+	editorKind === "post" && !editorModel?.isAbout
+		? validateSeriesOrderText(editorModel?.data?.seriesOrderText ?? "")
+		: { valid: true, value: undefined, error: "" },
+);
+
+const profileLinksValidation = $derived(
+	editorKind === "site"
+		? validateProfileLinks(editorModel?.profile?.value?.links || [])
+		: { valid: true, errors: [], firstError: "" },
+);
+
 const filteredPosts = $derived.by(() => {
 	const q = searchQuery.trim().toLowerCase();
 	const about: PostEntry[] = files.some((f) => f.path === "shirones/content/spec/about.md")
-		? [{ path: "shirones/content/spec/about.md", title: "关于页面", published: "", updated: "", date: "", category: "独立页面", tags: [], description: "网站 /about 页面", image: "", words: 0, draft: false, about: true }]
+		? [{ path: "shirones/content/spec/about.md", title: "关于页面", published: "", updated: "", date: "", category: "独立页面", tags: [], description: "网站 /about 页面", image: "", words: 0, draft: false, hidden: false, comment: true, series: "", about: true }]
 		: [];
 	const all = [...postList, ...about];
-	return q ? all.filter((p) => `${p.title} ${p.tags.join(" ")} ${p.category} ${p.path}`.toLowerCase().includes(q)) : all;
+	return q ? all.filter((p) => `${p.title} ${p.tags.join(" ")} ${p.category} ${p.series} ${p.path}`.toLowerCase().includes(q)) : all;
+});
+
+const filteredSeries = $derived.by(() => {
+	const q = searchQuery.trim().toLowerCase();
+	return q
+		? seriesList.filter((s) => `${s.title} ${s.slug} ${s.defaultCategory} ${s.status}`.toLowerCase().includes(q))
+		: seriesList;
 });
 
 const filteredAlbums = $derived.by(() => {
@@ -430,7 +546,9 @@ async function navigateTo(mod: ModuleId, targetSection?: string) {
 		if (mod === "home") {
 			await loadDashboardSummary();
 		} else if (mod === "posts") {
-			await loadPostsCatalog();
+			await Promise.all([loadPostsCatalog(), loadSeriesCatalog()]);
+		} else if (mod === "series") {
+			await Promise.all([loadSeriesCatalog(), loadPostsCatalog()]);
 		} else if (mod === "albums") {
 			await loadAlbumsCatalog();
 		} else if (mod === "diary") {
@@ -455,8 +573,12 @@ async function openPost(path: string, force = false) {
 	busy = true;
 	try {
 		const isAbout = path === "shirones/content/spec/about.md";
+		if (!isAbout && seriesList.length === 0 && getSeriesPaths().length > 0) {
+			await loadSeriesCatalog();
+		}
 		const file = await readFile(path, force);
 		const parsed = parseFrontmatter(file.content);
+		const rawSeriesOrder = parsed.data.seriesOrder;
 		selectedId = path;
 		editorKind = "post";
 		postView = "write";
@@ -479,7 +601,13 @@ async function openPost(path: string, force = false) {
 				image: parsed.data.image || "",
 				draft: Boolean(parsed.data.draft),
 				pinned: Boolean(parsed.data.pinned),
-				priority: Number(parsed.data.priority) || 0,
+				hidden: parsed.data.hidden === true,
+				comment: parsed.data.comment !== false,
+				series: String(parsed.data.series ?? "").trim(),
+				seriesOrderText:
+					rawSeriesOrder !== undefined && rawSeriesOrder !== null && String(rawSeriesOrder).trim() !== ""
+						? String(rawSeriesOrder).trim()
+						: "",
 				author: parsed.data.author || "",
 			},
 			body: parsed.body,
@@ -497,6 +625,9 @@ async function createNewPost() {
 		const ok = await navigateTo("posts");
 		if (!ok) return;
 	} else if (!(await confirmLeave())) return;
+	if (seriesList.length === 0 && getSeriesPaths().length > 0) {
+		await loadSeriesCatalog();
+	}
 	const today = new Date().toISOString().slice(0, 10);
 	const path = `shirones/content/posts/new-${Date.now()}.md`;
 	selectedId = path;
@@ -521,7 +652,10 @@ async function createNewPost() {
 			image: "",
 			draft: true,
 			pinned: false,
-			priority: 0,
+			hidden: false,
+			comment: true,
+			series: "",
+			seriesOrderText: "",
 			author: "Takiyu",
 		},
 		body: "",
@@ -531,25 +665,66 @@ async function createNewPost() {
 
 function buildPostSource(): string {
 	if (!editorModel) return "";
+	if (editorModel.isAbout) {
+		return serializePostPreservingRaw(editorModel.original, editorModel.prevData, {}, editorModel.prevBody, editorModel.body, true);
+	}
 	const d = editorModel.data;
-	const nextData = {
-		...editorModel.prevData,
-		title: d.title,
-		published: d.published,
-		updated: d.updated,
-		category: d.category,
-		tags: String(d.tagsText || "").split(",").map((s) => s.trim()).filter(Boolean),
-		description: d.description,
-		image: d.image,
-		draft: Boolean(d.draft),
-		pinned: Boolean(d.pinned),
-		priority: Number(d.priority) || 0,
-		author: d.author,
-	};
-	return serializePostPreservingRaw(editorModel.original, editorModel.prevData, nextData, editorModel.prevBody, editorModel.body, editorModel.isAbout);
+	const prev = editorModel.prevData || {};
+	const tags = String(d.tagsText || "")
+		.split(",")
+		.map((s) => s.trim())
+		.filter(Boolean);
+	const trimmedSeries = String(d.series || "").trim();
+	const orderCheck = validateSeriesOrderText(d.seriesOrderText ?? "");
+	if (!orderCheck.valid) {
+		throw new Error(orderCheck.error);
+	}
+
+	const nextData: Record<string, any> = editorModel.isNew ? {} : { ...prev };
+	nextData.title = d.title;
+	nextData.published = d.published;
+
+	if (d.updated) nextData.updated = d.updated;
+	else if (!editorModel.isNew && "updated" in prev) nextData.updated = "";
+
+	if (d.category || (!editorModel.isNew && "category" in prev)) nextData.category = d.category;
+	if (tags.length > 0 || (!editorModel.isNew && "tags" in prev)) nextData.tags = tags;
+	if (d.description || (!editorModel.isNew && "description" in prev)) nextData.description = d.description;
+	if (d.image || (!editorModel.isNew && "image" in prev)) nextData.image = d.image;
+	if (d.author || (!editorModel.isNew && "author" in prev)) nextData.author = d.author;
+
+	if (editorModel.isNew) {
+		nextData.draft = Boolean(d.draft);
+		if (d.pinned) nextData.pinned = true;
+		if (d.hidden) nextData.hidden = true;
+		if (d.comment === false) nextData.comment = false;
+		if (trimmedSeries) nextData.series = trimmedSeries;
+		if (orderCheck.value !== undefined) nextData.seriesOrder = orderCheck.value;
+	} else {
+		if ("draft" in prev || d.draft) nextData.draft = Boolean(d.draft);
+		if ("pinned" in prev || d.pinned) nextData.pinned = Boolean(d.pinned);
+
+		if ("hidden" in prev) nextData.hidden = Boolean(d.hidden);
+		else if (d.hidden === true) nextData.hidden = true;
+
+		if ("comment" in prev) nextData.comment = Boolean(d.comment);
+		else if (d.comment === false) nextData.comment = false;
+
+		if (trimmedSeries) nextData.series = trimmedSeries;
+		else if ("series" in prev) nextData.series = undefined;
+
+		if (orderCheck.value !== undefined) nextData.seriesOrder = orderCheck.value;
+		else if ("seriesOrder" in prev) nextData.seriesOrder = undefined;
+	}
+
+	return serializePostPreservingRaw(editorModel.original, prev, nextData, editorModel.prevBody, editorModel.body, false);
 }
 
 async function savePost() {
+	if (!editorModel.isAbout) {
+		const orderCheck = validateSeriesOrderText(editorModel.data.seriesOrderText ?? "");
+		if (!orderCheck.valid) throw new Error(orderCheck.error);
+	}
 	const content = buildPostSource();
 	const parsed = editorModel.isAbout ? { data: {} as Record<string, any> } : parseFrontmatter(content);
 	if (!editorModel.isAbout && !parsed.data.title?.trim()) throw new Error("请填写文章标题。");
@@ -572,10 +747,122 @@ async function savePost() {
 	});
 	cache.clear();
 	await loadTree(true);
-	await loadPostsCatalog();
+	await Promise.all([loadPostsCatalog(), loadSeriesCatalog()]);
 	dirty = false;
 	await openPost(targetPath, true);
 	notify("文章已提交到 GitHub，博客将自动重新部署。");
+}
+
+// --- Series Editor Operations (shirones/content/series/*.md, no delete/rename) ---
+async function openSeries(path: string, force = false) {
+	if (!(await confirmLeave())) return;
+	busy = true;
+	try {
+		const file = await readFile(path, force);
+		const parsed = parseFrontmatter(file.content);
+		const slug = seriesSlugFromPath(path);
+		const status: SeriesStatus = parsed.data.status === "completed" ? "completed" : "ongoing";
+		const model: SeriesEditorModel = {
+			path,
+			slug,
+			sha: file.sha,
+			isNew: false,
+			original: file.content,
+			prevData: clone(parsed.data),
+			prevBody: parsed.body,
+			data: {
+				title: String(parsed.data.title || ""),
+				status,
+				defaultCategory: String(parsed.data.defaultCategory ?? "").trim(),
+			},
+			body: parsed.body,
+		};
+		selectedId = path;
+		editorKind = "series";
+		editorDocSeq += 1;
+		editorModel = model;
+		dirty = false;
+	} catch (err: any) {
+		notify(err.message, true);
+	} finally {
+		busy = false;
+	}
+}
+
+async function createNewSeries() {
+	if (activeModule !== "series") {
+		const ok = await navigateTo("series");
+		if (!ok) return;
+	} else if (!(await confirmLeave())) return;
+	const model: SeriesEditorModel = {
+		path: "",
+		slug: "",
+		sha: null,
+		isNew: true,
+		slugTouched: false,
+		original: "",
+		prevData: {},
+		prevBody: "",
+		data: {
+			title: "",
+			status: "ongoing",
+			defaultCategory: "",
+		},
+		body: "",
+	};
+	selectedId = "new-series";
+	editorKind = "series";
+	editorDocSeq += 1;
+	editorModel = model;
+	dirty = false;
+}
+
+async function saveSeries() {
+	const m = editorModel as SeriesEditorModel;
+	const title = String(m.data.title || "").trim();
+	if (!title) throw new Error("请填写专栏标题。");
+	const status: SeriesStatus = m.data.status === "completed" ? "completed" : "ongoing";
+	const defaultCategory = String(m.data.defaultCategory || "").trim();
+
+	let targetPath = m.path;
+	if (m.isNew) {
+		await loadTree(true);
+		const currentSlugs = getSeriesPaths().map((p) => seriesSlugFromPath(p));
+		const slugErr = validateSeriesSlug(m.slug, currentSlugs);
+		if (slugErr) throw new Error(slugErr);
+		const cleanSlug = m.slug.trim();
+		targetPath = `shirones/content/series/${cleanSlug}.md`;
+		if (files.some((f) => f.path.toLowerCase() === targetPath.toLowerCase())) {
+			throw new Error("该专栏标识已存在，请更换其他标识以避免覆盖已有专栏。");
+		}
+	}
+
+	const nextData: Record<string, any> = m.isNew ? {} : { ...(m.prevData || {}) };
+	nextData.title = title;
+	nextData.status = status;
+	if (defaultCategory) nextData.defaultCategory = defaultCategory;
+	else if (!m.isNew && "defaultCategory" in (m.prevData || {})) nextData.defaultCategory = undefined;
+
+	const content = serializeSeriesPreservingRaw(
+		m.original,
+		m.prevData || {},
+		nextData as { title: string; status: SeriesStatus; defaultCategory?: string },
+		m.prevBody || "",
+		m.body || "",
+	);
+
+	await apiCall("file.write", {
+		path: targetPath,
+		content,
+		sha: m.isNew ? undefined : m.sha,
+		message: `${m.isNew ? "新增" : "更新"}专栏：${title}`,
+	});
+	cache.delete(`file:${targetPath}`);
+	await loadTree(true);
+	await loadSeriesCatalog();
+	dirty = false;
+	await openSeries(targetPath, true);
+	notify("专栏已提交到 GitHub，博客将自动重新部署。");
 }
 
 async function deletePost() {
@@ -805,12 +1092,260 @@ function finalizeArrayItems(rows: any[], schema: FieldSpec[], prev: any[]) {
 	});
 }
 
+function normalizeContextMenuValue(raw: any) {
+	const validActions: ContextMenuActionId[] = ["copySelection", "backToTop", "sharePageLink"];
+	const actions = Array.isArray(raw?.actions)
+		? raw.actions.filter((item: unknown): item is ContextMenuActionId => typeof item === "string" && validActions.includes(item as ContextMenuActionId))
+		: clone(DEFAULT_CONTEXT_MENU_CONFIG.actions);
+	const out: Record<string, any> = {
+		enable: raw?.enable !== false,
+		actions,
+	};
+	if (Array.isArray(raw?.pages) && raw.pages.length > 0) {
+		out.pages = raw.pages.map((p: unknown) => String(p)).filter(Boolean);
+	}
+	return out;
+}
+
+function normalizeImageBloomValue(raw: any) {
+	return {
+		enable: raw?.enable !== false,
+		blurRadius: raw?.blurRadius ?? DEFAULT_IMAGE_BLOOM_CONFIG.blurRadius,
+		opacity: raw?.opacity ?? DEFAULT_IMAGE_BLOOM_CONFIG.opacity,
+		transitionDuration: raw?.transitionDuration ?? DEFAULT_IMAGE_BLOOM_CONFIG.transitionDuration,
+	};
+}
+
+function normalizeUmamiValue(raw: any) {
+	return {
+		enable: Boolean(raw?.enable),
+		shareUrl: String(raw?.shareUrl ?? ""),
+		websiteId: String(raw?.websiteId ?? ""),
+		scriptUrl: String(raw?.scriptUrl ?? ""),
+	};
+}
+
+function normalizeLlmsValue(raw: any) {
+	const excludeTags = Array.isArray(raw?.excludeTags) ? raw.excludeTags.map((t: unknown) => String(t).trim()).filter(Boolean) : clone(DEFAULT_LLMS_CONFIG.excludeTags);
+	const excludeCategories = Array.isArray(raw?.excludeCategories) ? raw.excludeCategories.map((c: unknown) => String(c).trim()).filter(Boolean) : [];
+	const corePages = Array.isArray(raw?.corePages)
+		? raw.corePages.map((p: any) => ({
+				title: String(p?.title ?? ""),
+				url: String(p?.url ?? ""),
+				description: String(p?.description ?? ""),
+			}))
+		: clone(DEFAULT_LLMS_CONFIG.corePages);
+	const customSections = Array.isArray(raw?.customSections)
+		? raw.customSections.map((sec: any) => ({
+				title: String(sec?.title ?? ""),
+				description: String(sec?.description ?? ""),
+				items: Array.isArray(sec?.items)
+					? sec.items.map((it: any) => ({
+							title: String(it?.title ?? ""),
+							url: String(it?.url ?? ""),
+							description: String(it?.description ?? ""),
+						}))
+					: [],
+			}))
+		: [];
+	return {
+		value: {
+			enable: raw?.enable !== false,
+			generateFull: raw?.generateFull !== false,
+			siteSummary: String(raw?.siteSummary ?? ""),
+			descriptionMaxLength: raw?.descriptionMaxLength ?? DEFAULT_LLMS_CONFIG.descriptionMaxLength,
+			excludeTags,
+			excludeCategories,
+			corePages,
+			customSections,
+		},
+		excludeTagsText: excludeTags.join(", "),
+		excludeCategoriesText: excludeCategories.join(", "),
+	};
+}
+
+async function loadSingleFeatureGroup(key: SpecialFeatureKey, force = false) {
+	const meta = SPECIAL_FEATURE_CONFIGS[key];
+	try {
+		const model = await readModel(meta.path, meta.variable, force);
+		if (key === "contextMenu") {
+			return { path: meta.path, variable: meta.variable, sha: model.sha, value: normalizeContextMenuValue(model.value) };
+		}
+		if (key === "imageBloom") {
+			return { path: meta.path, variable: meta.variable, sha: model.sha, value: normalizeImageBloomValue(model.value) };
+		}
+		if (key === "umami") {
+			return { path: meta.path, variable: meta.variable, sha: model.sha, value: normalizeUmamiValue(model.value) };
+		}
+		const normalized = normalizeLlmsValue(model.value);
+		return {
+			path: meta.path,
+			variable: meta.variable,
+			sha: model.sha,
+			value: normalized.value,
+			excludeTagsText: normalized.excludeTagsText,
+			excludeCategoriesText: normalized.excludeCategoriesText,
+		};
+	} catch (err: any) {
+		const fallback =
+			key === "contextMenu"
+				? { value: clone(DEFAULT_CONTEXT_MENU_CONFIG) }
+				: key === "imageBloom"
+					? { value: clone(DEFAULT_IMAGE_BLOOM_CONFIG) }
+					: key === "umami"
+						? { value: clone(DEFAULT_UMAMI_CONFIG) }
+						: normalizeLlmsValue(DEFAULT_LLMS_CONFIG);
+		return {
+			path: meta.path,
+			variable: meta.variable,
+			sha: "",
+			...fallback,
+			error: err?.message || `读取 ${meta.path} 失败。`,
+		};
+	}
+}
+
+function syncFeaturesDirty() {
+	if (editorKind !== "features" || !editorModel?.groupDirty) return;
+	dirty = Object.values(editorModel.groupDirty).some(Boolean);
+}
+
+function markFeatureDirty(key: SpecialFeatureKey) {
+	if (editorKind !== "features" || !editorModel?.groupDirty) return;
+	editorModel.groupDirty = { ...editorModel.groupDirty, [key]: true };
+	dirty = true;
+}
+
+function buildFeaturePayload(key: SpecialFeatureKey) {
+	const group = editorModel?.[key];
+	if (!group || group.error) {
+		throw new Error(`${SPECIAL_FEATURE_CONFIGS[key].label}尚未成功读取，无法保存。`);
+	}
+	if (key === "contextMenu") {
+		return normalizeContextMenuValue(group.value);
+	}
+	if (key === "imageBloom") {
+		const err = validateImageBloomConfig(group.value || {});
+		if (err) throw new Error(err);
+		return {
+			enable: Boolean(group.value.enable),
+			blurRadius: Number(group.value.blurRadius),
+			opacity: Number(group.value.opacity),
+			transitionDuration: Number(group.value.transitionDuration),
+		};
+	}
+	if (key === "umami") {
+		const validation = validateUmamiConfig(group.value || {});
+		if (!validation.valid) {
+			throw new Error(validation.shareUrlError || validation.websiteIdError || validation.scriptUrlError || validation.formError || "Umami 配置校验未通过。");
+		}
+		return {
+			enable: Boolean(group.value.enable),
+			shareUrl: String(group.value.shareUrl || "").trim(),
+			websiteId: String(group.value.websiteId || "").trim(),
+			scriptUrl: String(group.value.scriptUrl || "").trim(),
+		};
+	}
+	const splitCsv = (raw: string) =>
+		[...new Set(String(raw || "").split(/[,，]/).map((s) => s.trim()).filter(Boolean))];
+	const cleanLink = (item: any) => {
+		const desc = String(item?.description || "").trim();
+		return {
+			title: String(item?.title || "").trim(),
+			url: String(item?.url || "").trim(),
+			...(desc ? { description: desc } : {}),
+		};
+	};
+	const corePages = (group.value.corePages || []).map(cleanLink);
+	const customSections = (group.value.customSections || []).map((sec: any) => {
+		const desc = String(sec?.description || "").trim();
+		return {
+			title: String(sec?.title || "").trim(),
+			...(desc ? { description: desc } : {}),
+			items: (sec?.items || []).map(cleanLink),
+		};
+	});
+	const candidate = {
+		enable: Boolean(group.value.enable),
+		generateFull: Boolean(group.value.generateFull),
+		siteSummary: String(group.value.siteSummary || "").trim(),
+		descriptionMaxLength: Number(group.value.descriptionMaxLength),
+		excludeTags: splitCsv(group.excludeTagsText),
+		excludeCategories: splitCsv(group.excludeCategoriesText),
+		corePages,
+		customSections,
+	};
+	const err = validateLlmsConfig(candidate);
+	if (err) throw new Error(err);
+	return candidate;
+}
+
+async function saveFeatureGroup(key: SpecialFeatureKey) {
+	if (busy || editorKind !== "features") return;
+	const meta = SPECIAL_FEATURE_CONFIGS[key];
+	busy = true;
+	savingFeatureGroup = key;
+	try {
+		const payload = buildFeaturePayload(key);
+		const group = editorModel[key];
+		await saveModel(
+			{ path: meta.path, variable: meta.variable, sha: group.sha, value: payload },
+			meta.commitMessage,
+		);
+		const fresh = await loadSingleFeatureGroup(key, true);
+		editorModel[key] = fresh;
+		if (key === "llms" && !fresh.error) {
+			editorModel.savedLlmsStatus = {
+				enable: Boolean(fresh.value?.enable),
+				generateFull: Boolean(fresh.value?.generateFull),
+			};
+		}
+		editorModel.groupDirty = { ...editorModel.groupDirty, [key]: false };
+		syncFeaturesDirty();
+		notify(`${meta.label}已提交到 GitHub，博客将自动重新部署。`);
+	} catch (err: any) {
+		notify(err?.message || "保存失败", true);
+	} finally {
+		savingFeatureGroup = null;
+		busy = false;
+	}
+}
+
+async function reloadFeatureGroup(key: SpecialFeatureKey) {
+	if (busy || editorKind !== "features") return;
+	const meta = SPECIAL_FEATURE_CONFIGS[key];
+	if (editorModel.groupDirty?.[key] && !confirm(`确定重新读取「${meta.label}」并放弃本组未保存的修改吗？`)) {
+		return;
+	}
+	busy = true;
+	try {
+		const fresh = await loadSingleFeatureGroup(key, true);
+		editorModel[key] = fresh;
+		if (key === "llms" && !fresh.error) {
+			editorModel.savedLlmsStatus = {
+				enable: Boolean(fresh.value?.enable),
+				generateFull: Boolean(fresh.value?.generateFull),
+			};
+		}
+		editorModel.groupDirty = { ...editorModel.groupDirty, [key]: false };
+		syncFeaturesDirty();
+		notify(`已从 GitHub 刷新最新内容（${meta.label}）`);
+	} catch (err: any) {
+		notify(err?.message || "刷新失败", true);
+	} finally {
+		busy = false;
+	}
+}
+
 async function openOtherSection(id: string, force = false) {
 	if (!(await confirmLeave())) return;
+	const previousSection = activeOther;
+	const previousId = selectedId;
 	activeOther = id;
 	selectedId = id;
 	projectFilter = "all";
 	highlightedProjectIdx = null;
+	profileLinkIconPicker = null;
 	busy = true;
 	try {
 		if (id === "site") {
@@ -819,7 +1354,14 @@ async function openOtherSection(id: string, force = false) {
 				readModel("shirones/config/profileConfig.ts", "profileConfig", force),
 			]);
 			site.value.themeColor ||= { hue: 240, fixed: false, style: "tonalSpot", spec: "2025" };
-			profile.value.links ||= [];
+			profile.value.links = Array.isArray(profile.value.links)
+				? profile.value.links.map((item: any) => ({
+						...item,
+						name: String(item?.name ?? ""),
+						icon: String(item?.icon ?? ""),
+						url: String(item?.url ?? ""),
+					}))
+				: [];
 			const featureModels: Record<string, any> = {};
 			const featureStates: Record<string, boolean> = {};
 			await Promise.all(
@@ -957,6 +1499,49 @@ async function openOtherSection(id: string, force = false) {
 			model.value.components ||= [];
 			editorKind = "sidebar";
 			editorModel = model;
+		} else if (id === "features") {
+			const [contextMenu, imageBloom, umami, llms, siteRes] = await Promise.all([
+				loadSingleFeatureGroup("contextMenu", force),
+				loadSingleFeatureGroup("imageBloom", force),
+				loadSingleFeatureGroup("umami", force),
+				loadSingleFeatureGroup("llms", force),
+				readModel("shirones/config/siteConfig.ts", "siteConfig", force).catch(() => null),
+			]);
+			const featuresModel: SpecialFeaturesModel = {
+				siteUrl: String(siteRes?.value?.site || ""),
+				contextMenu,
+				imageBloom,
+				umami,
+				llms: llms as SpecialFeaturesModel["llms"],
+				savedLlmsStatus: {
+					enable: Boolean(llms.value?.enable),
+					generateFull: Boolean(llms.value?.generateFull),
+				},
+				groupDirty: {
+					contextMenu: false,
+					imageBloom: false,
+					umami: false,
+					llms: false,
+				},
+			};
+			editorKind = "features";
+			editorModel = featuresModel;
+		} else if (isManagedSettingSection(id)) {
+			const meta = MANAGED_SETTING_SECTIONS[id];
+			const model = await readModel(meta.path, meta.variable, force);
+			if (activeModule !== "other" || selectedId !== id) return;
+			const expectsArray = id === "games" || id === "compass";
+			if (!model.value || typeof model.value !== "object" || "__raw" in model.value || Array.isArray(model.value) !== expectsArray) {
+				throw new Error(`无法识别 ${meta.path} 中的 ${meta.variable}，请检查配置后刷新。`);
+			}
+			editorKind = "managed";
+			editorModel = {
+				...model,
+				id,
+				label: meta.label,
+				title: meta.title,
+				commitMessage: meta.commitMessage,
+			};
 		} else {
 			const sec = otherSections.find((s) => s.id === id);
 			const schema = arraySchemas[id];
@@ -967,6 +1552,10 @@ async function openOtherSection(id: string, force = false) {
 		}
 		dirty = false;
 	} catch (err: any) {
+		if (activeModule === "other" && selectedId === id) {
+			activeOther = previousSection;
+			selectedId = previousId;
+		}
 		notify(err.message, true);
 	} finally {
 		busy = false;
@@ -1021,6 +1610,31 @@ const projectFilterOptions = $derived(
 	].filter((opt) => opt.value === "all" || projectCategoryCounts[opt.value] > 0),
 );
 
+function addProfileLink() {
+	if (editorKind !== "site" || !editorModel?.profile?.value) return;
+	const next: ProfileLinkItem = { name: "", icon: "material-symbols:link", url: "https://" };
+	editorModel.profile.value.links = [...(editorModel.profile.value.links || []), next];
+	dirty = true;
+}
+
+function removeProfileLink(index: number) {
+	if (editorKind !== "site" || !editorModel?.profile?.value) return;
+	editorModel.profile.value.links = (editorModel.profile.value.links || []).filter((_: unknown, i: number) => i !== index);
+	profileLinkIconPicker = null;
+	dirty = true;
+}
+
+function moveProfileLink(index: number, delta: number) {
+	if (editorKind !== "site" || !editorModel?.profile?.value) return;
+	const list = [...(editorModel.profile.value.links || [])];
+	const next = index + delta;
+	if (next < 0 || next >= list.length) return;
+	[list[index], list[next]] = [list[next], list[index]];
+	editorModel.profile.value.links = list;
+	profileLinkIconPicker = null;
+	dirty = true;
+}
+
 function addArrayRow(schemaKey: string) {
 	const schema = arraySchemas[schemaKey];
 	if (!schema || !editorModel?.rows) return;
@@ -1056,6 +1670,8 @@ async function handleSave() {
 	try {
 		if (editorKind === "post") {
 			await savePost();
+		} else if (editorKind === "series") {
+			await saveSeries();
 		} else if (editorKind === "album") {
 			await saveAlbum();
 		} else if (editorKind === "diary") {
@@ -1063,7 +1679,17 @@ async function handleSave() {
 		} else if (editorKind === "site") {
 			const s = editorModel.site.value;
 			if (s.site && !String(s.site).endsWith("/")) s.site += "/";
-			editorModel.profile.value.links = (editorModel.profile.value.links || []).filter((l: any) => l.name || l.url);
+			const rawLinks: ProfileLinkItem[] = Array.isArray(editorModel.profile.value.links) ? editorModel.profile.value.links : [];
+			const linkCheck = validateProfileLinks(rawLinks);
+			if (!linkCheck.valid) {
+				throw new Error(linkCheck.firstError);
+			}
+			editorModel.profile.value.links = rawLinks.map((item) => ({
+				...item,
+				name: String(item.name || "").trim(),
+				icon: String(item.icon || "").trim(),
+				url: String(item.url || "").trim(),
+			}));
 			await saveModel(editorModel.site, "更新网站基本信息（shirones/config/siteConfig.ts）");
 			await saveModel(editorModel.profile, "更新站长资料（shirones/config/profileConfig.ts）");
 			for (const fc of FEATURE_CONFIG_FILES) {
@@ -1163,6 +1789,45 @@ async function handleSave() {
 			dirty = false;
 			await openOtherSection("sidebar", true);
 			notify("侧栏布局已保存。");
+		} else if (editorKind === "features") {
+			const keys: SpecialFeatureKey[] = ["contextMenu", "imageBloom", "umami", "llms"];
+			const dirtyKeys = keys.filter((k) => editorModel.groupDirty?.[k] && !editorModel[k]?.error);
+			if (!dirtyKeys.length) {
+				notify("当前没有需要保存的特色功能更改。");
+				return;
+			}
+			const payloads = dirtyKeys.map((k) => ({ key: k, payload: buildFeaturePayload(k) }));
+			savingFeatureGroup = "all";
+			try {
+				for (const { key, payload } of payloads) {
+					const meta = SPECIAL_FEATURE_CONFIGS[key];
+					await saveModel(
+						{ path: meta.path, variable: meta.variable, sha: editorModel[key].sha, value: payload },
+						meta.commitMessage,
+					);
+					const fresh = await loadSingleFeatureGroup(key, true);
+					editorModel[key] = fresh;
+					if (key === "llms" && !fresh.error) {
+						editorModel.savedLlmsStatus = {
+							enable: Boolean(fresh.value?.enable),
+							generateFull: Boolean(fresh.value?.generateFull),
+						};
+					}
+					editorModel.groupDirty = { ...editorModel.groupDirty, [key]: false };
+					syncFeaturesDirty();
+				}
+				notify("已修改的特色功能配置已提交到 GitHub，博客将自动重新部署。");
+			} finally {
+				savingFeatureGroup = null;
+			}
+		} else if (editorKind === "managed") {
+			const id = editorModel.id as ManagedSettingSectionId;
+			const meta = MANAGED_SETTING_SECTIONS[id];
+			await saveModel(editorModel, meta.commitMessage);
+			await loadOtherCounts();
+			dirty = false;
+			await openOtherSection(id, true);
+			notify(`${meta.label}已提交到 GitHub，博客将自动重新部署。`);
 		} else if (editorKind === "devices") {
 			const flat = finalizeArrayItems(editorModel.rows, arraySchemas.devices, []);
 			const grouped: Record<string, any[]> = {};
@@ -1587,11 +2252,34 @@ async function handleRefresh() {
 	try {
 		cache.clear();
 		await loadTree(true);
-		if (activeModule === "home") await loadDashboardSummary();
-		else if (activeModule === "posts") await loadPostsCatalog();
-		else if (activeModule === "albums") await loadAlbumsCatalog();
-		else if (activeModule === "diary") await loadDiaryCatalog();
-		else await loadOtherCounts();
+		if (activeModule === "home") {
+			await loadDashboardSummary();
+		} else if (activeModule === "posts") {
+			await Promise.all([loadPostsCatalog(), loadSeriesCatalog()]);
+			if (editorKind === "post" && !editorModel?.isNew && selectedId) {
+				busy = false;
+				await openPost(selectedId, true);
+				busy = true;
+			}
+		} else if (activeModule === "series") {
+			await Promise.all([loadSeriesCatalog(), loadPostsCatalog()]);
+			if (editorKind === "series" && !editorModel?.isNew && selectedId) {
+				busy = false;
+				await openSeries(selectedId, true);
+				busy = true;
+			}
+		} else if (activeModule === "albums") {
+			await loadAlbumsCatalog();
+		} else if (activeModule === "diary") {
+			await loadDiaryCatalog();
+		} else {
+			await loadOtherCounts();
+			if (editorKind && activeOther) {
+				busy = false;
+				await openOtherSection(activeOther, true);
+				busy = true;
+			}
+		}
 		notify("已从 GitHub 刷新最新内容");
 	} catch (err: any) {
 		notify(err.message, true);
@@ -1632,7 +2320,13 @@ async function handleHashRoute() {
 		syncTopAppBarActive("posts");
 		return;
 	}
-	if (raw === "posts" || raw === "albums" || raw === "diary" || raw === "other") {
+	if (raw.startsWith("series:")) {
+		const path = decodeURIComponent(raw.slice(7));
+		if (await navigateTo("series")) await openSeries(path);
+		syncTopAppBarActive("series");
+		return;
+	}
+	if (raw === "posts" || raw === "series" || raw === "albums" || raw === "diary" || raw === "other") {
 		await navigateTo(raw);
 		syncTopAppBarActive(raw === "other" ? activeOther : raw);
 		return;
@@ -1746,6 +2440,11 @@ onMount(() => {
 					<span>文章</span>
 					{#if postList.length > 0}<span class="shirone-bar-count">{postList.length}</span>{/if}
 				</button>
+				<button type="button" class="shirone-bar-chip" class:shirone-bar-chip--selected={activeModule === "series"} onclick={() => goHash("series")}>
+					<Icon icon="material-symbols:auto-stories-outline-rounded" class="text-lg" />
+					<span>专栏</span>
+					{#if seriesList.length > 0}<span class="shirone-bar-count">{seriesList.length}</span>{/if}
+				</button>
 				<button type="button" class="shirone-bar-chip" class:shirone-bar-chip--selected={activeModule === "albums"} onclick={() => goHash("albums")}>
 					<Icon icon="material-symbols:photo-library-outline-rounded" class="text-lg" />
 					<span>相册</span>
@@ -1766,7 +2465,12 @@ onMount(() => {
 					<span>Live2D</span>
 					{#if live2dRepoGroups.length > 0}<span class="shirone-bar-count">{live2dRepoGroups.length}</span>{/if}
 				</button>
-				<button type="button" class="shirone-bar-chip" class:shirone-bar-chip--selected={activeModule === "other" && activeOther !== "projects" && activeOther !== "live2d"} onclick={() => goHash("site")}>
+				<button type="button" class="shirone-bar-chip" class:shirone-bar-chip--selected={activeModule === "other" && activeOther === "features"} onclick={() => goHash("features")}>
+					<Icon icon="material-symbols:extension-outline-rounded" class="text-lg" />
+					<span>特色功能</span>
+					<span class="shirone-bar-count">5</span>
+				</button>
+				<button type="button" class="shirone-bar-chip" class:shirone-bar-chip--selected={activeModule === "other" && activeOther !== "projects" && activeOther !== "live2d" && activeOther !== "features"} onclick={() => goHash("site")}>
 					<Icon icon="material-symbols:settings-outline-rounded" class="text-lg" />
 					<span>站点设置</span>
 					<span class="shirone-bar-count">{otherSections.length}</span>
@@ -1876,6 +2580,12 @@ onMount(() => {
 										<span class="status-pill" data-status={post.unreadable ? "error" : post.draft ? "draft" : "published"}>
 											{post.unreadable ? "读取失败" : post.draft ? "草稿" : "已发布"}
 										</span>
+										{#if post.hidden}
+											<span class="status-pill" data-status="muted">仅直链</span>
+										{/if}
+										{#if post.series}
+											<span class="shirone-tag-badge">{post.series}{typeof post.seriesOrder === "number" ? ` #${post.seriesOrder}` : ""}</span>
+										{/if}
 									</div>
 									<p class="text-sm text-[var(--on-surface-variant)] m-0 line-clamp-2">{post.description || "点击进入编辑正文内容。"}</p>
 									{#if post.tags.length > 0}
@@ -1919,6 +2629,7 @@ onMount(() => {
 					{#each [
 						["material-symbols:article-outline-rounded", "文章总数", postList.length, () => goHash("posts")],
 						["material-symbols:edit-note-rounded", "草稿箱", draftsList.length, () => goHash("posts")],
+						["material-symbols:auto-stories-outline-rounded", "专栏系列", seriesList.length, () => goHash("series")],
 						["material-symbols:photo-library-outline-rounded", "相册集", albumList.length, () => goHash("albums")],
 						["material-symbols:auto-awesome-outline-rounded", "日记条数", diaryList.length, () => goHash("diary")],
 						["material-symbols:deployed-code-outline-rounded", "项目展示", projectsCount, () => goHash("projects")],
@@ -1965,6 +2676,8 @@ onMount(() => {
 					<Button variant="tonal" size="small" icon="material-symbols:refresh-rounded" label="刷新" onclick={handleRefresh} disabled={busy} />
 					{#if activeModule === "posts"}
 						<Button variant="filled" size="small" icon="material-symbols:add-rounded" label="新建文章" onclick={createNewPost} disabled={busy} />
+					{:else if activeModule === "series"}
+						<Button variant="filled" size="small" icon="material-symbols:add-rounded" label="新建专栏" onclick={createNewSeries} disabled={busy} />
 					{:else if activeModule === "albums"}
 						<Button variant="filled" size="small" icon="material-symbols:add-rounded" label="新建相册" onclick={createNewAlbum} disabled={busy} />
 					{:else if activeModule === "diary"}
@@ -2006,12 +2719,39 @@ onMount(() => {
 										<span class="block text-sm font-bold truncate">{item.title}</span>
 										<span class="block text-xs text-[var(--on-surface-variant)] truncate">{item.about ? "独立页面" : item.date || "未设日期"}</span>
 									</span>
-									<span class="status-pill" data-status={item.about ? "published" : item.unreadable ? "error" : item.draft ? "draft" : "published"}>
-										{item.about ? "关于" : item.draft ? "草稿" : "已发布"}
+									<span class="flex items-center gap-1 shrink-0">
+										{#if item.hidden}
+											<span class="status-pill" data-status="muted">仅直链</span>
+										{/if}
+										<span class="status-pill" data-status={item.about ? "published" : item.unreadable ? "error" : item.draft ? "draft" : "published"}>
+											{item.about ? "关于" : item.draft ? "草稿" : "已发布"}
+										</span>
 									</span>
 								</button>
 							{:else}
 								<p class="text-sm text-[var(--on-surface-variant)] p-2">没有匹配的文章。</p>
+							{/each}
+						{:else if activeModule === "series"}
+							{#each filteredSeries as ser (ser.path)}
+								<button
+									type="button"
+									class="shirone-side-item m3-state-layer"
+									class:active={selectedId === ser.path}
+									onclick={() => openSeries(ser.path)}
+								>
+									<span class="min-w-0 flex-1">
+										<span class="block text-sm font-bold truncate">{ser.title}</span>
+										<span class="block text-xs text-[var(--on-surface-variant)] truncate font-mono">{ser.slug}</span>
+									</span>
+									<span class="flex items-center gap-1 shrink-0">
+										<span class="status-pill" data-status={ser.unreadable ? "error" : ser.status === "completed" ? "published" : "draft"}>
+											{ser.unreadable ? "读取失败" : ser.status === "completed" ? "已完结" : "连载中"}
+										</span>
+										<span class="shirone-count-badge">{seriesPostCounts[ser.slug] || 0}</span>
+									</span>
+								</button>
+							{:else}
+								<p class="text-sm text-[var(--on-surface-variant)] p-2">暂无专栏，点击右上角「新建专栏」创建。</p>
 							{/each}
 						{:else if activeModule === "albums"}
 							{#each filteredAlbums as alb (alb.id)}
@@ -2039,7 +2779,7 @@ onMount(() => {
 							{/each}
 						{:else if activeModule === "other"}
 							{#each filteredOtherSections as sec (sec.id)}
-								<button type="button" class="shirone-side-item m3-state-layer" class:active={selectedId === sec.id} onclick={() => openOtherSection(sec.id)}>
+								<button type="button" class="shirone-side-item m3-state-layer" disabled={busy} class:active={selectedId === sec.id} onclick={() => openOtherSection(sec.id)}>
 									<span class="flex items-center gap-2 min-w-0 flex-1">
 										<Icon icon={sec.icon} class="text-lg text-[var(--primary)] shrink-0" />
 										<span class="block text-sm font-bold truncate">{sec.label}</span>
@@ -2077,6 +2817,7 @@ onMount(() => {
 										<AccentBar size="medium" />
 										<h2 class="text-xl font-bold text-[var(--on-surface)] m-0">
 											{#if editorKind === "post"}{editorModel.isAbout ? "编辑关于页面" : editorModel.isNew ? "新建文章" : editorModel.data.title || "编辑文章"}
+											{:else if editorKind === "series"}{editorModel.isNew ? "新建专栏" : editorModel.data.title || editorModel.slug}
 											{:else if editorKind === "album"}{editorModel.isNew ? "新建相册" : editorModel.value.title || editorModel.id}
 											{:else if editorKind === "diary"}{editorModel.isNew ? "新建日记" : `编辑日记 #${editorModel.item.id}`}
 											{:else if editorKind === "site"}网站信息与站长资料
@@ -2086,6 +2827,8 @@ onMount(() => {
 											{:else if editorKind === "banner"}首页横幅与标题
 											{:else if editorKind === "navbar"}顶栏与二级菜单
 											{:else if editorKind === "sidebar"}侧栏布局配置
+											{:else if editorKind === "features"}特色功能
+											{:else if editorKind === "managed"}{editorModel.title || editorModel.label}
 											{:else if editorKind === "devices"}设备展示管理
 											{:else}{editorModel.label}管理{/if}
 										</h2>
@@ -2116,9 +2859,11 @@ onMount(() => {
 										label={
 											editorKind === "navbar"
 												? busy ? "正在发布…" : demo ? "发布演示导航" : "发布导航"
-												: busy ? "正在保存…" : demo ? "保存演示" : "保存并提交"
+												: editorKind === "features"
+													? busy ? "正在保存…" : demo ? "保存演示" : "保存已修改项"
+													: busy ? "正在保存…" : demo ? "保存演示" : "保存并提交"
 										}
-										disabled={busy}
+										disabled={busy || (editorKind === "features" && !dirty)}
 									/>
 								</div>
 							</div>
@@ -2162,6 +2907,39 @@ onMount(() => {
 										<TextField label="文章分类" bind:value={editorModel.data.category} oninput={() => (dirty = true)} />
 										<TextField label="文章标签（逗号分隔）" bind:value={editorModel.data.tagsText} oninput={() => (dirty = true)} />
 										<TextField label="作者" bind:value={editorModel.data.author} oninput={() => (dirty = true)} />
+										<label class="m3-field">
+											<div class="flex items-center justify-between gap-2">
+												<span class="m3-field__label">所属专栏（series）</span>
+												<button type="button" class="m3-inline-link text-xs" onclick={() => goHash("series")}>管理专栏</button>
+											</div>
+											<select
+												class="m3-select"
+												bind:value={editorModel.data.series}
+												onchange={() => (dirty = true)}
+												disabled={busy}
+											>
+												<option value="">不归属任何专栏</option>
+												{#if editorModel.data.series && !seriesList.some((s) => s.slug === editorModel.data.series)}
+													<option value={editorModel.data.series}>{editorModel.data.series}（未找到专栏文件）</option>
+												{/if}
+												{#each seriesList as ser (ser.slug)}
+													<option value={ser.slug}>{ser.title} ({ser.slug})</option>
+												{/each}
+											</select>
+										</label>
+										<div class="m3-field">
+											<TextField
+												label="专栏内排序（可选整数）"
+												placeholder="留空按发布时间排序，如 1、2、3"
+												bind:value={editorModel.data.seriesOrderText}
+												error={postSeriesOrderCheck.error}
+												oninput={() => (dirty = true)}
+												disabled={busy}
+											/>
+											{#if !postSeriesOrderCheck.error}
+												<span class="m3-field-hint">仅接受整数（如 1、2、3），清空后将移除 seriesOrder 字段。</span>
+											{/if}
+										</div>
 										<ImageField
 											class="m3-span-full"
 											label="封面图片（支持本地上传或 URL）"
@@ -2177,15 +2955,81 @@ onMount(() => {
 											<textarea class="m3-textarea" rows="3" bind:value={editorModel.data.description} oninput={() => (dirty = true)}></textarea>
 										</label>
 										<div class="m3-switch-row">
-											<span>保存为草稿</span>
-											<Switch bind:checked={editorModel.data.draft} label="保存为草稿" icons />
+											<div class="min-w-0">
+												<div>保存为草稿</div>
+												<div class="m3-switch-desc">草稿不会在正式站点构建与公开输出。</div>
+											</div>
+											<Switch
+												bind:checked={
+													() => Boolean(editorModel.data.draft),
+													(v) => { editorModel.data.draft = v; dirty = true; }
+												}
+												label="保存为草稿"
+												icons
+											/>
 										</div>
 										<div class="m3-switch-row">
-											<span>置顶文章</span>
-											<Switch bind:checked={editorModel.data.pinned} label="置顶文章" icons />
+											<div class="min-w-0">
+												<div>置顶文章</div>
+												<div class="m3-switch-desc">置顶后将优先展示在文章列表顶部。</div>
+											</div>
+											<Switch
+												bind:checked={
+													() => Boolean(editorModel.data.pinned),
+													(v) => { editorModel.data.pinned = v; dirty = true; }
+												}
+												label="置顶文章"
+												icons
+											/>
+										</div>
+										<div class="m3-switch-row m3-span-full">
+											<div class="min-w-0">
+												<div class="flex flex-wrap items-center gap-2">
+													<span>隐藏文章（未列出）</span>
+													<span class="status-pill" data-status="muted">直链仍公开</span>
+												</div>
+												<div class="m3-switch-desc">开启后将从首页、归档、专栏、标签、搜索、订阅源与站点地图隐藏，但页面仍会正常生成，知晓直链的访客依然可以公开访问（非私密加密）。</div>
+											</div>
+											<Switch
+												bind:checked={
+													() => Boolean(editorModel.data.hidden),
+													(v) => { editorModel.data.hidden = v; dirty = true; }
+												}
+												label="隐藏文章（未列出）"
+												icons
+											/>
+										</div>
+										<div class="m3-switch-row m3-span-full">
+											<div class="min-w-0">
+												<div>允许文章评论</div>
+												<div class="m3-switch-desc">关闭后将在本文 frontmatter 写入 comment: false，仅对当前文章关闭评论区。</div>
+											</div>
+											<Switch
+												bind:checked={
+													() => editorModel.data.comment !== false,
+													(v) => { editorModel.data.comment = v; dirty = true; }
+												}
+												label="允许文章评论"
+												icons
+											/>
 										</div>
 									</div>
 								{/if}
+
+							<!-- ========== SERIES EDITOR ========== -->
+							{:else if editorKind === "series"}
+								<SeriesEditor
+									bind:model={editorModel}
+									documentKey={`${editorModel.path || "new-series"}:${editorDocSeq}`}
+									existingSlugs={existingSeriesSlugs}
+									assignedPosts={postList.filter((p) => p.series === editorModel.slug)}
+									{busy}
+									resolveImage={(src) => imgUrl(src, "shirones/content/series")}
+									onUploadImages={(list) => uploadImagesToRepo(list, "series")}
+									onNotify={notify}
+									onChange={() => (dirty = true)}
+									onOpenPost={(path) => goHash(`post:${encodeURIComponent(path)}`)}
+								/>
 
 							<!-- ========== ALBUM EDITOR ========== -->
 							{:else if editorKind === "album"}
@@ -2309,7 +3153,14 @@ onMount(() => {
 									/>
 									<div class="m3-switch-row">
 										<span>固定主题色</span>
-										<Switch bind:checked={editorModel.site.value.themeColor.fixed} label="固定主题色" icons />
+										<Switch
+											bind:checked={
+												() => Boolean(editorModel.site.value.themeColor.fixed),
+												(v) => { editorModel.site.value.themeColor.fixed = v; dirty = true; }
+											}
+											label="固定主题色"
+											icons
+										/>
 									</div>
 								</div>
 
@@ -2336,6 +3187,107 @@ onMount(() => {
 											<textarea class="m3-textarea" rows="3" bind:value={editorModel.profile.value.bio} oninput={() => (dirty = true)}></textarea>
 										</label>
 									</div>
+								</div>
+
+								<Divider />
+								<div class="flex flex-wrap items-center justify-between gap-3">
+									<div class="flex items-center gap-2 font-bold">
+										<AccentBar size="small" />
+										<span>社交链接</span>
+										<span class="shirone-count-badge">{(editorModel.profile.value.links || []).length}</span>
+									</div>
+									<Button
+										variant="tonal"
+										size="xsmall"
+										icon="material-symbols:add-rounded"
+										label="添加社交链接"
+										onclick={addProfileLink}
+										disabled={busy}
+									/>
+								</div>
+								<div class="flex flex-col gap-3">
+									{#each editorModel.profile.value.links as link, idx (idx)}
+										{@const linkErr = profileLinksValidation.errors[idx] || { name: "", icon: "", url: "" }}
+										<div class="m3-subcard flex-col">
+											<div class="flex flex-wrap items-center justify-between gap-2 w-full">
+												<div class="flex items-center gap-2 min-w-0">
+													<span class="profile-link-icon-preview">
+														<Icon icon={link.icon || "material-symbols:link"} class="text-lg" />
+													</span>
+													<span class="text-sm font-bold text-[var(--on-surface)] truncate">{link.name || `社交链接 #${idx + 1}`}</span>
+												</div>
+												<div class="flex flex-wrap items-center gap-1 shrink-0">
+													<Button
+														variant={profileLinkIconPicker === idx ? "filled" : "outlined"}
+														size="xsmall"
+														icon="material-symbols:apps-rounded"
+														label={profileLinkIconPicker === idx ? "收起图标" : "常用图标"}
+														onclick={() => (profileLinkIconPicker = profileLinkIconPicker === idx ? null : idx)}
+														disabled={busy}
+													/>
+													<IconButton label="上移" disabled={busy || idx === 0} onclick={() => moveProfileLink(idx, -1)}>
+														<Icon icon="material-symbols:arrow-upward-rounded" />
+													</IconButton>
+													<IconButton label="下移" disabled={busy || idx === editorModel.profile.value.links.length - 1} onclick={() => moveProfileLink(idx, 1)}>
+														<Icon icon="material-symbols:arrow-downward-rounded" />
+													</IconButton>
+													<IconButton label="移除" disabled={busy} onclick={() => removeProfileLink(idx)}>
+														<Icon icon="material-symbols:close-rounded" />
+													</IconButton>
+												</div>
+											</div>
+											{#if profileLinkIconPicker === idx}
+												<div class="profile-icon-preset-grid w-full">
+													{#each PROFILE_SOCIAL_ICON_CHOICES as choice (choice.icon)}
+														<button
+															type="button"
+															class="profile-icon-preset"
+															class:active={link.icon === choice.icon}
+															onclick={() => {
+																link.icon = choice.icon;
+																if (!String(link.name || "").trim()) link.name = choice.label;
+																profileLinkIconPicker = null;
+																dirty = true;
+															}}
+														>
+															<Icon icon={choice.icon} class="text-base shrink-0" />
+															<span>{choice.label}</span>
+														</button>
+													{/each}
+												</div>
+											{/if}
+											<div class="m3-form-grid w-full">
+												<TextField
+													label="链接名称"
+													placeholder="例如：GitHub / Bilibili"
+													bind:value={link.name}
+													error={linkErr.name}
+													oninput={() => (dirty = true)}
+													disabled={busy}
+												/>
+												<TextField
+													label="图标名称（Iconify）"
+													placeholder="例如：fa7-brands:github"
+													bind:value={link.icon}
+													error={linkErr.icon}
+													oninput={() => (dirty = true)}
+													disabled={busy}
+												/>
+												<TextField
+													class="m3-span-full"
+													type="url"
+													label="链接地址"
+													placeholder="https://... 或 mailto:you@example.com 或 /rss.xml"
+													bind:value={link.url}
+													error={linkErr.url}
+													oninput={() => (dirty = true)}
+													disabled={busy}
+												/>
+											</div>
+										</div>
+									{:else}
+										<p class="text-sm text-[var(--on-surface-variant)] m-0">暂无社交链接，点击右上角「添加社交链接」添加。</p>
+									{/each}
 								</div>
 
 								<Divider />
@@ -2719,6 +3671,34 @@ onMount(() => {
 									onJumpNavBar={() => openOtherSection("navbar")}
 								/>
 
+							<!-- ========== SPECIAL FEATURES (5 INDEPENDENT GROUPS) ========== -->
+							{:else if editorKind === "features"}
+								<SpecialFeaturesEditor
+									bind:model={editorModel}
+									{busy}
+									savingGroup={savingFeatureGroup}
+									{demo}
+									onMarkDirty={markFeatureDirty}
+									onSaveGroup={saveFeatureGroup}
+									onReloadGroup={reloadFeatureGroup}
+									onNotify={notify}
+								/>
+
+							<!-- ========== MANAGED SETTINGS (article / license / comment / fab / games / compass) ========== -->
+							{:else if editorKind === "managed" && isManagedSettingSection(editorModel.id)}
+								{#if editorModel.id === "games" || editorModel.id === "compass"}
+									<div class="m3-info-banner">
+										<Icon icon="material-symbols:info-outline-rounded" class="text-lg text-[var(--primary)] shrink-0 mt-0.5" />
+										<div class="text-xs leading-relaxed text-[var(--on-surface-variant)] flex flex-wrap items-center gap-1.5">
+											<span>页面显示总开关仍在「网站信息」的特色页面开关中管理，此处仅编辑数据内容，互不覆盖。</span>
+											<button type="button" class="m3-inline-link" onclick={() => openOtherSection("site")}>前往网站信息</button>
+										</div>
+									</div>
+								{/if}
+								{#key editorModel}
+									<ManagedSettingsEditor section={editorModel.id} bind:value={editorModel.value} onChange={() => (dirty = true)} disabled={busy} />
+								{/key}
+
 							<!-- ========== ARRAY SECTIONS (PROJECTS WITH REAL SHIRONE ProjectCard + FRIENDS / SKILLS / TIMELINE / DEVICES) ========== -->
 							{:else if editorKind === "array" || editorKind === "devices"}
 								{@const schemaKey = editorKind === "devices" ? "devices" : editorModel.id}
@@ -3031,6 +4011,10 @@ onMount(() => {
 	background: var(--error-container);
 	color: var(--on-error-container);
 }
+.status-pill[data-status="muted"] {
+	background: var(--surface-container-high);
+	color: var(--on-surface-variant);
+}
 
 /* 2-Column Workspace */
 .shirone-workspace-grid {
@@ -3210,6 +4194,75 @@ onMount(() => {
 	border-radius: var(--shape-corner-m);
 	background: var(--surface-container-low);
 	border: 1px dashed var(--outline-variant);
+}
+.m3-info-banner {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.65rem;
+	padding: 0.75rem 0.9rem;
+	border-radius: var(--shape-corner-m);
+	background: var(--surface-container-low);
+	border: 1px solid var(--outline-variant);
+}
+.m3-inline-link {
+	border: 0;
+	padding: 0;
+	background: transparent;
+	color: var(--primary);
+	font-weight: 700;
+	text-decoration: underline;
+	cursor: pointer;
+}
+.m3-field-hint {
+	font-size: 0.75rem;
+	line-height: 1.45;
+	color: var(--on-surface-variant);
+}
+.m3-switch-desc {
+	font-size: 0.75rem;
+	font-weight: 400;
+	line-height: 1.45;
+	color: var(--on-surface-variant);
+	margin-top: 0.15rem;
+}
+.profile-link-icon-preview {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2rem;
+	height: 2rem;
+	border-radius: var(--shape-corner-s);
+	background: var(--primary-container);
+	color: var(--on-primary-container);
+	flex-shrink: 0;
+}
+.profile-icon-preset-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem;
+	padding: 0.65rem;
+	border-radius: var(--shape-corner-m);
+	background: var(--surface-container);
+	border: 1px solid var(--outline-variant);
+}
+.profile-icon-preset {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	padding: 0.32rem 0.65rem;
+	border-radius: var(--shape-corner-full);
+	border: 1px solid var(--outline-variant);
+	background: var(--surface-container-low);
+	color: var(--on-surface);
+	font-size: 0.78rem;
+	cursor: pointer;
+	transition: background-color 150ms ease, border-color 150ms ease;
+}
+.profile-icon-preset:hover,
+.profile-icon-preset.active {
+	border-color: var(--primary);
+	background: var(--primary-container);
+	color: var(--on-primary-container);
 }
 
 @media (max-width: 1279px) {
